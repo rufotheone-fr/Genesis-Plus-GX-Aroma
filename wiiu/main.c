@@ -13,6 +13,7 @@
 #include "video.h"
 #include "controls.h"
 #include "audio.h"
+#include "timing.h"
 
 #define VIDEO_WIDTH     720
 #define VIDEO_HEIGHT    576
@@ -34,7 +35,7 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.05 - Audio test");
+    WHBLogPrintf("Version 0.05 - Frame pacing test");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
@@ -104,6 +105,8 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
+    wiiu_timing_init();
+
     WHBLogPrintf("Starting emulation");
 
     while (running)
@@ -121,13 +124,17 @@ int main(int argc, char **argv)
         if (!running)
             break;
 
-        /* Emulate one frame */
-        system_frame_gen(0);
-
-        /* Generate and play audio */
-        if (!wiiu_audio_update())
+        /* Emulate only when the next frame is due */
+        if (wiiu_timing_should_emulate())
         {
-            goto cleanup;
+            system_frame_gen(0);
+            wiiu_timing_frame();
+
+            /* Generate and play audio */
+            if (!wiiu_audio_update())
+            {
+                goto cleanup;
+            }
         }
 
         /* Display the emulated frame */
@@ -143,6 +150,7 @@ cleanup:
 
     WHBLogPrintf("Shutting down Genesis Plus GX");
 
+    wiiu_timing_shutdown();
     wiiu_audio_shutdown();
     wiiu_controls_shutdown();
     wiiu_video_shutdown();

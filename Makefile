@@ -179,3 +179,9 @@ $(OFILES_SRC)	: $(HFILES_BIN)
 #-------------------------------------------------------------------------------
 endif
 #-------------------------------------------------------------------------------
+
+# Deploy to Wii U via Wiiload
+.PHONY: deploy
+deploy:
+	$(MAKE)
+	WIILOAD=tcp:192.168.1.166 $(DEVKITPRO)/tools/bin/wiiload.exe $(TARGET).wuhb
