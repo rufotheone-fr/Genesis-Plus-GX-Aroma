@@ -34,13 +34,13 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.04 - Controller test");
+    WHBLogPrintf("Version 0.04 - Multiplayer test");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
 
     if (SDL_Init(SDL_INIT_VIDEO |
-                 SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0)
+                 SDL_INIT_EVENTS | SDL_INIT_JOYSTICK) != 0)
     {
         WHBLogPrintf("SDL_Init error: %s", SDL_GetError());
         goto cleanup;

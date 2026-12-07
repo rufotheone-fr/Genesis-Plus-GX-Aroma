@@ -1,124 +1,222 @@
 #include <SDL2/SDL.h>
 #include <whb/log.h>
+#include <string.h>
 
 #include "shared.h"
 #include "controls.h"
 
 #define STICK_DEADZONE 6553
+#define PLAYER_COUNT 2
 
-static SDL_GameController *controller = NULL;
-
-int wiiu_controls_init(void)
+typedef enum
 {
-    int count = SDL_NumJoysticks();
+    PAD_STANDARD,
+    PAD_WIIMOTE,
+    PAD_NUNCHUK
+} pad_type_t;
 
-    WHBLogPrintf("Detected joysticks: %d", count);
+typedef struct
+{
+    SDL_Joystick *joystick;
+    pad_type_t type;
+} player_t;
 
-    for (int i = 0; i < count; i++)
+static player_t players[PLAYER_COUNT];
+
+/* Mega Drive controller ports */
+static const int ports[PLAYER_COUNT] = {0, 4};
+
+static int button(SDL_Joystick *joy, int index)
+{
+    if (index >= SDL_JoystickNumButtons(joy))
+        return 0;
+
+    return SDL_JoystickGetButton(joy, index);
+}
+
+static pad_type_t detect_type(const char *name)
+{
+    if (name && strstr(name, "Nunchuk"))
+        return PAD_NUNCHUK;
+
+    if (name && strstr(name, "Wii Remote"))
+        return PAD_WIIMOTE;
+
+    return PAD_STANDARD;
+}
+
+static void refresh_controllers(void)
+{
+    /* Release disconnected controllers */
+
+    for (int p = 0; p < PLAYER_COUNT; p++)
     {
-        WHBLogPrintf("Joystick %d: %s",
-                     i, SDL_JoystickNameForIndex(i));
-
-        if (SDL_IsGameController(i))
+        if (players[p].joystick &&
+            !SDL_JoystickGetAttached(players[p].joystick))
         {
-            controller = SDL_GameControllerOpen(i);
+            SDL_JoystickClose(players[p].joystick);
+            players[p].joystick = NULL;
 
-            if (controller)
-            {
-                WHBLogPrintf("Controller opened: %s",
-                    SDL_GameControllerName(controller));
+            input.pad[ports[p]] = 0;
 
-                return 1;
-            }
+            WHBLogPrintf("Player %d disconnected", p + 1);
         }
     }
 
-    WHBLogPrintf("No compatible controller found");
+    /* Detect and assign connected controllers */
 
-    return 0;
+    int count = SDL_NumJoysticks();
+
+    for (int i = 0; i < count; i++)
+    {
+        int player_index =
+            SDL_JoystickGetDevicePlayerIndex(i);
+
+        int p;
+
+        if (player_index == 0)
+            p = 0;
+        else if (player_index > 0)
+            p = 1;
+        else
+            continue;
+
+        if (players[p].joystick)
+            continue;
+
+        SDL_Joystick *joy = SDL_JoystickOpen(i);
+
+        if (!joy)
+            continue;
+
+        const char *name = SDL_JoystickName(joy);
+
+        players[p].joystick = joy;
+        players[p].type = detect_type(name);
+
+        WHBLogPrintf("Player %d: %s",
+                     p + 1,
+                     name ? name : "Unknown");
+    }
 }
 
-static int button(SDL_GameControllerButton id)
+int wiiu_controls_init(void)
 {
-    return SDL_GameControllerGetButton(controller, id);
+    memset(players, 0, sizeof(players));
+
+    refresh_controllers();
+
+    return 1;
+}
+
+static uint16_t read_controller(player_t *player)
+{
+    SDL_Joystick *joy = player->joystick;
+
+    uint16_t pad = 0;
+
+    if (!joy || !SDL_JoystickGetAttached(joy))
+        return 0;
+
+    /* Analog stick */
+
+    if (SDL_JoystickNumAxes(joy) >= 2)
+    {
+        Sint16 x = SDL_JoystickGetAxis(joy, 0);
+        Sint16 y = SDL_JoystickGetAxis(joy, 1);
+
+        if (x < -STICK_DEADZONE)
+            pad |= INPUT_LEFT;
+
+        if (x > STICK_DEADZONE)
+            pad |= INPUT_RIGHT;
+
+        if (y < -STICK_DEADZONE)
+            pad |= INPUT_UP;
+
+        if (y > STICK_DEADZONE)
+            pad |= INPUT_DOWN;
+    }
+
+    if (player->type == PAD_WIIMOTE)
+    {
+        /* Wii Remote held horizontally */
+
+        if (button(joy, 12)) pad |= INPUT_DOWN;
+        if (button(joy, 13)) pad |= INPUT_LEFT;
+        if (button(joy, 14)) pad |= INPUT_UP;
+        if (button(joy, 15)) pad |= INPUT_RIGHT;
+
+        if (button(joy, 0)) pad |= INPUT_A;
+        if (button(joy, 6)) pad |= INPUT_B;
+        if (button(joy, 7)) pad |= INPUT_C;
+    }
+    else
+    {
+        /* Normal directional pad */
+
+        if (button(joy, 12)) pad |= INPUT_LEFT;
+        if (button(joy, 13)) pad |= INPUT_UP;
+        if (button(joy, 14)) pad |= INPUT_RIGHT;
+        if (button(joy, 15)) pad |= INPUT_DOWN;
+
+        if (player->type == PAD_NUNCHUK)
+        {
+            /* Wii Remote + Nunchuk */
+
+            if (button(joy, 0)) pad |= INPUT_A;
+            if (button(joy, 1)) pad |= INPUT_B;
+            if (button(joy, 3)) pad |= INPUT_C;
+
+            if (button(joy, 6)) pad |= INPUT_X;
+            if (button(joy, 7)) pad |= INPUT_Y;
+            if (button(joy, 2)) pad |= INPUT_Z;
+        }
+        else
+        {
+            /* GamePad / Pro / Classic Controller */
+
+            if (button(joy, 3)) pad |= INPUT_A;
+            if (button(joy, 1)) pad |= INPUT_B;
+            if (button(joy, 0)) pad |= INPUT_C;
+
+            if (button(joy, 6)) pad |= INPUT_X;
+            if (button(joy, 2)) pad |= INPUT_Y;
+            if (button(joy, 7)) pad |= INPUT_Z;
+        }
+    }
+
+    /* START and MODE */
+
+    if (button(joy, 10)) pad |= INPUT_START;
+    if (button(joy, 11)) pad |= INPUT_MODE;
+
+    return pad;
 }
 
 int wiiu_input_update(void)
 {
-    input.pad[0] = 0;
+    refresh_controllers();
 
-    if (!controller ||
-        !SDL_GameControllerGetAttached(controller))
+    for (int p = 0; p < PLAYER_COUNT; p++)
     {
-        return 1;
+        input.pad[ports[p]] =
+            read_controller(&players[p]);
     }
-
-    SDL_GameControllerUpdate();
-
-    Sint16 axis_x = SDL_GameControllerGetAxis(
-        controller, SDL_CONTROLLER_AXIS_LEFTX);
-
-    Sint16 axis_y = SDL_GameControllerGetAxis(
-        controller, SDL_CONTROLLER_AXIS_LEFTY);
-
-    /* Directional pad and left analog stick */
-
-    if (button(SDL_CONTROLLER_BUTTON_DPAD_UP) ||
-        axis_y < -STICK_DEADZONE)
-        input.pad[0] |= INPUT_UP;
-
-    if (button(SDL_CONTROLLER_BUTTON_DPAD_DOWN) ||
-        axis_y > STICK_DEADZONE)
-        input.pad[0] |= INPUT_DOWN;
-
-    if (button(SDL_CONTROLLER_BUTTON_DPAD_LEFT) ||
-        axis_x < -STICK_DEADZONE)
-        input.pad[0] |= INPUT_LEFT;
-
-    if (button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) ||
-        axis_x > STICK_DEADZONE)
-        input.pad[0] |= INPUT_RIGHT;
-
-    /* Mega Drive A, B, C */
-
-    if (button(SDL_CONTROLLER_BUTTON_Y))
-        input.pad[0] |= INPUT_A;
-
-    if (button(SDL_CONTROLLER_BUTTON_B))
-        input.pad[0] |= INPUT_B;
-
-    if (button(SDL_CONTROLLER_BUTTON_A))
-        input.pad[0] |= INPUT_C;
-
-    /* Mega Drive X, Y, Z */
-
-    if (button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER))
-        input.pad[0] |= INPUT_X;
-
-    if (button(SDL_CONTROLLER_BUTTON_X))
-        input.pad[0] |= INPUT_Y;
-
-    if (button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER))
-        input.pad[0] |= INPUT_Z;
-
-    /* START and MODE */
-
-    if (button(SDL_CONTROLLER_BUTTON_START))
-        input.pad[0] |= INPUT_START;
-
-    if (button(SDL_CONTROLLER_BUTTON_BACK))
-        input.pad[0] |= INPUT_MODE;
 
     return 1;
 }
 
 void wiiu_controls_shutdown(void)
 {
-    if (controller)
+    for (int p = 0; p < PLAYER_COUNT; p++)
     {
-        SDL_GameControllerClose(controller);
-        controller = NULL;
-    }
+        if (players[p].joystick)
+        {
+            SDL_JoystickClose(players[p].joystick);
+            players[p].joystick = NULL;
+        }
 
-    input.pad[0] = 0;
+        input.pad[ports[p]] = 0;
+    }
 }
