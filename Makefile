@@ -32,9 +32,9 @@ include $(DEVKITPRO)/wut/share/wut_rules
 #-------------------------------------------------------------------------------
 TARGET		:= genesis_plus_gx
 BUILD		:=	build
-SOURCES		:= wiiu
+SOURCES		:= wiiu core core/m68k core/z80 core/sound core/sound/tremor core/ntsc core/input_hw core/cd_hw core/cart_hw core/cart_hw/svp
 DATA		:=	data
-INCLUDES	:=	include
+INCLUDES	:= wiiu core core/m68k core/z80 core/sound core/sound/minimp3 core/sound/tremor core/ntsc core/input_hw core/cd_hw core/cart_hw core/cart_hw/svp
 CONTENT		:=
 ICON		:=
 TV_SPLASH	:=
@@ -47,13 +47,14 @@ CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
 			$(MACHDEP)
 
 CFLAGS	+=	$(INCLUDE) -D__WIIU__ -D__WUT__
+CFLAGS += -DCPU_IS_BIG_ENDIAN=1 -DWORDS_BIGENDIAN=1 -DUSE_16BPP_RENDERING -DUSE_LIBTREMOR -DHAVE_LROUND -DHAVE_STDINT_H -DHAVE_SYS_PARAM_H -DM68K_OVERCLOCK_SHIFT=20 -DZ80_OVERCLOCK_SHIFT=20
 
 CXXFLAGS	:= $(CFLAGS)
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-g $(ARCH) $(RPXSPECS) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lwut
+LIBS	:= -lwut -lz -lm
 
 #-------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level
