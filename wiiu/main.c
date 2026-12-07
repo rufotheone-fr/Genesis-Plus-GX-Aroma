@@ -1,17 +1,20 @@
+#define SDL_MAIN_HANDLED
+
+#include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
 
-#include <whb/proc.h>
 #include <whb/log.h>
-#include <whb/log_console.h>
+#include <whb/log_udp.h>
 
 #include "shared.h"
+#include "video.h"
 
-#define VIDEO_WIDTH  720
-#define VIDEO_HEIGHT 576
+#define VIDEO_WIDTH     720
+#define VIDEO_HEIGHT    576
 #define SOUND_FREQUENCY 48000
-#define TEST_FRAMES 120
 
 static char rom_path[] =
     "fs:/vol/external01/wiiu/apps/genesis_plus_gx/test.md";
@@ -23,97 +26,120 @@ static int16_t soundframe[4096];
 
 int main(int argc, char **argv)
 {
-    WHBProcInit();
-    WHBLogConsoleInit();
+    int result = 1;
+    bool audio_ready = false;
+    bool running = true;
 
-    WHBLogPrintf("Genesis Plus GX - Wii U");
-    WHBLogPrintf("Version 0.02 - Core test");
-    WHBLogPrintf("RuFo - Aroma native port");
-    WHBLogPrintf("------------------------------");
+    WHBLogUdpInit();
+
+    WHBLogPrintf("Genesis Plus GX Aroma");
+    WHBLogPrintf("Version 0.03 - SDL2 integration");
+    WHBLogPrintf("RuFo - Native Wii U port");
+
+    SDL_SetMainReady();
+
+    if (SDL_Init(SDL_INIT_VIDEO |
+                 SDL_INIT_EVENTS) != 0)
+    {
+        WHBLogPrintf("SDL_Init error: %s", SDL_GetError());
+        goto cleanup;
+    }
+
+    WHBLogPrintf("Video driver: %s",
+                 SDL_GetCurrentVideoDriver());
 
     error_init();
     set_config_defaults();
 
-    WHBLogPrintf("[OK] Configuration");
-
     system_bios = 0;
     memset(boot_rom, 0xFF, sizeof(boot_rom));
-
-    WHBLogPrintf("[OK] BIOS configuration");
 
     memset(&bitmap, 0, sizeof(t_bitmap));
     memset(framebuffer, 0, sizeof(framebuffer));
 
     bitmap.width = VIDEO_WIDTH;
     bitmap.height = VIDEO_HEIGHT;
-    bitmap.pitch = VIDEO_WIDTH * 2;
+    bitmap.pitch = VIDEO_WIDTH * sizeof(uint16_t);
     bitmap.data = (unsigned char *)framebuffer;
     bitmap.viewport.changed = 3;
-
-    WHBLogPrintf("[OK] Video buffer");
 
     WHBLogPrintf("Loading test.md...");
 
     if (!load_rom(rom_path))
     {
-        WHBLogPrintf("[ERROR] ROM loading failed");
-    }
-    else
-    {
-        WHBLogPrintf("[OK] ROM loaded");
-        WHBLogPrintf("Game: %.48s", rominfo.international);
-
-        if (system_hw == SYSTEM_MD)
-        {
-            audio_init(SOUND_FREQUENCY, 0);
-            WHBLogPrintf("[OK] Audio engine");
-
-            system_init();
-            WHBLogPrintf("[OK] System initialization");
-
-            system_reset();
-            WHBLogPrintf("[OK] System reset");
-
-            WHBLogPrintf("Running 120 frames...");
-
-            int frames = 0;
-
-            while (frames < TEST_FRAMES && WHBProcIsRunning())
-            {
-                system_frame_gen(0);
-                audio_update(soundframe);
-
-                frames++;
-
-                if ((frames % 30) == 0)
-                {
-                    WHBLogPrintf("[OK] Frames: %d", frames);
-                    WHBLogConsoleDraw();
-                }
-            }
-
-            if (frames == TEST_FRAMES)
-            {
-                WHBLogPrintf("------------------------------");
-                WHBLogPrintf("CORE TEST SUCCESSFUL!");
-            }
-        }
-        else
-        {
-            WHBLogPrintf("[ERROR] Expected Mega Drive ROM");
-        }
+        WHBLogPrintf("ROM loading failed");
+        goto cleanup;
     }
 
-    WHBLogPrintf("Press HOME to exit.");
-
-    while (WHBProcIsRunning())
+    if (system_hw != SYSTEM_MD)
     {
-        WHBLogConsoleDraw();
+        WHBLogPrintf("Expected Mega Drive ROM");
+        goto cleanup;
+    }
+
+    WHBLogPrintf("Game: %.48s", rominfo.international);
+
+    audio_init(SOUND_FREQUENCY, 0);
+    audio_ready = true;
+
+    system_init();
+    system_reset();
+
+    if (!wiiu_video_init())
+    {
+        WHBLogPrintf("Video initialization failed");
+        goto cleanup;
+    }
+
+    WHBLogPrintf("Starting emulation");
+
+    while (running)
+    {
+        SDL_Event event;
+
+        while (SDL_PollEvent(&event))
+        {
+            if (event.type == SDL_QUIT)
+            {
+                running = false;
+            }
+        }
+
+        if (!running)
+            break;
+
+        /* Emulate one frame */
+        system_frame_gen(0);
+
+        /* Generate audio without playing it yet */
+        audio_update(soundframe);
+
+        /* Display the emulated frame */
+        if (!wiiu_video_draw())
+        {
+            goto cleanup;
+        }
+    }
+
+    result = 0;
+
+cleanup:
+
+    WHBLogPrintf("Shutting down Genesis Plus GX");
+
+    wiiu_video_shutdown();
+
+    if (audio_ready)
+    {
+        audio_shutdown();
     }
 
     error_shutdown();
-    WHBLogConsoleFree();
-    WHBProcShutdown();
 
-    return 0;
+    SDL_Quit();
+
+    WHBLogPrintf("Shutdown complete");
+    WHBLogUdpDeinit();
+
+    return result;
 }

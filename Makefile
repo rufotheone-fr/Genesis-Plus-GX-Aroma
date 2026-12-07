@@ -54,7 +54,7 @@ CXXFLAGS	:= $(CFLAGS)
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-g $(ARCH) $(RPXSPECS) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lwut -lz -lm
+LIBS := -lSDL2 -lz -lm -lwut
 
 #-------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level
