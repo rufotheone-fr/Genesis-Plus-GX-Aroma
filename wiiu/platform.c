@@ -28,10 +28,6 @@ void error(char *format, ...)
     WHBLogPrintf("%s", buffer);
 }
 
-int wiiu_input_update(void)
-{
-    return 0;
-}
 
 /* NTSC video filters */
 #include "md_ntsc.h"

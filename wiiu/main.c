@@ -11,6 +11,7 @@
 
 #include "shared.h"
 #include "video.h"
+#include "controls.h"
 
 #define VIDEO_WIDTH     720
 #define VIDEO_HEIGHT    576
@@ -33,13 +34,13 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.03 - SDL2 integration");
+    WHBLogPrintf("Version 0.04 - Controller test");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
 
     if (SDL_Init(SDL_INIT_VIDEO |
-                 SDL_INIT_EVENTS) != 0)
+                 SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0)
     {
         WHBLogPrintf("SDL_Init error: %s", SDL_GetError());
         goto cleanup;
@@ -91,6 +92,8 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
+    wiiu_controls_init();
+
     WHBLogPrintf("Starting emulation");
 
     while (running)
@@ -127,6 +130,7 @@ cleanup:
 
     WHBLogPrintf("Shutting down Genesis Plus GX");
 
+    wiiu_controls_shutdown();
     wiiu_video_shutdown();
 
     if (audio_ready)
