@@ -12,6 +12,7 @@
 #include "shared.h"
 #include "video.h"
 #include "controls.h"
+#include "audio.h"
 
 #define VIDEO_WIDTH     720
 #define VIDEO_HEIGHT    576
@@ -23,7 +24,6 @@ static char rom_path[] =
 static uint16_t framebuffer[VIDEO_WIDTH * VIDEO_HEIGHT]
     __attribute__((aligned(64)));
 
-static int16_t soundframe[4096];
 
 int main(int argc, char **argv)
 {
@@ -34,13 +34,13 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.04 - Multiplayer test");
+    WHBLogPrintf("Version 0.05 - Audio test");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
 
     if (SDL_Init(SDL_INIT_VIDEO |
-                 SDL_INIT_EVENTS | SDL_INIT_JOYSTICK) != 0)
+                 SDL_INIT_EVENTS | SDL_INIT_JOYSTICK | SDL_INIT_AUDIO) != 0)
     {
         WHBLogPrintf("SDL_Init error: %s", SDL_GetError());
         goto cleanup;
@@ -80,7 +80,11 @@ int main(int argc, char **argv)
 
     WHBLogPrintf("Game: %.48s", rominfo.international);
 
-    audio_init(SOUND_FREQUENCY, 0);
+    if (audio_init(SOUND_FREQUENCY, 0) != 0)
+    {
+        WHBLogPrintf("Core audio initialization failed");
+        goto cleanup;
+    }
     audio_ready = true;
 
     system_init();
@@ -93,6 +97,12 @@ int main(int argc, char **argv)
     }
 
     wiiu_controls_init();
+
+    if (!wiiu_audio_init())
+    {
+        WHBLogPrintf("Audio initialization failed");
+        goto cleanup;
+    }
 
     WHBLogPrintf("Starting emulation");
 
@@ -114,8 +124,11 @@ int main(int argc, char **argv)
         /* Emulate one frame */
         system_frame_gen(0);
 
-        /* Generate audio without playing it yet */
-        audio_update(soundframe);
+        /* Generate and play audio */
+        if (!wiiu_audio_update())
+        {
+            goto cleanup;
+        }
 
         /* Display the emulated frame */
         if (!wiiu_video_draw())
@@ -130,6 +143,7 @@ cleanup:
 
     WHBLogPrintf("Shutting down Genesis Plus GX");
 
+    wiiu_audio_shutdown();
     wiiu_controls_shutdown();
     wiiu_video_shutdown();
 
