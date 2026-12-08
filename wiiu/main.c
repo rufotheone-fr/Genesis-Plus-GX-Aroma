@@ -35,7 +35,7 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.05 - Frame pacing test");
+    WHBLogPrintf("Version 0.05 - Audio diagnostics");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
