@@ -14,6 +14,8 @@
 #include "controls.h"
 #include "audio.h"
 #include "timing.h"
+#include "storage.h"
+#include "ui.h"
 
 #define VIDEO_WIDTH     720
 #define VIDEO_HEIGHT    576
@@ -35,7 +37,7 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.05 - Audio diagnostics");
+    WHBLogPrintf("Version 0.06 - Graphical UI test");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
@@ -64,6 +66,47 @@ int main(int argc, char **argv)
     bitmap.pitch = VIDEO_WIDTH * sizeof(uint16_t);
     bitmap.data = (unsigned char *)framebuffer;
     bitmap.viewport.changed = 3;
+
+    wiiu_storage_probe();
+
+    /* Temporary UI test */
+
+    if (!wiiu_video_init())
+    {
+        WHBLogPrintf("Video initialization failed");
+        goto cleanup;
+    }
+
+    if (!wiiu_ui_init(wiiu_video_get_renderer()))
+    {
+        WHBLogPrintf("UI initialization failed");
+        goto cleanup;
+    }
+
+    WHBLogPrintf("Starting graphical UI test");
+
+    while (running)
+    {
+        SDL_Event event;
+
+        while (SDL_PollEvent(&event))
+        {
+            if (event.type == SDL_QUIT)
+                running = false;
+        }
+
+        if (!running)
+            break;
+
+        if (!wiiu_ui_test())
+        {
+            WHBLogPrintf("UI rendering failed");
+            goto cleanup;
+        }
+    }
+
+    result = 0;
+    goto cleanup;
 
     WHBLogPrintf("Loading test.md...");
 
@@ -153,6 +196,7 @@ cleanup:
     wiiu_timing_shutdown();
     wiiu_audio_shutdown();
     wiiu_controls_shutdown();
+    wiiu_ui_shutdown();
     wiiu_video_shutdown();
 
     if (audio_ready)

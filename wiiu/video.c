@@ -165,3 +165,8 @@ void wiiu_video_shutdown(void)
     texture_width = 0;
     texture_height = 0;
 }
+
+SDL_Renderer *wiiu_video_get_renderer(void)
+{
+    return renderer;
+}
