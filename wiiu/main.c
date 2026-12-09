@@ -16,6 +16,7 @@
 #include "timing.h"
 #include "storage.h"
 #include "ui.h"
+#include "covers.h"
 
 #define VIDEO_WIDTH     720
 #define VIDEO_HEIGHT    576
@@ -37,7 +38,7 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.06 - Graphical UI test");
+    WHBLogPrintf("Version 0.06 - Cover rendering test");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
@@ -83,7 +84,12 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
-    WHBLogPrintf("Starting graphical UI test");
+    if (!wiiu_covers_init())
+    {
+        WHBLogPrintf("Covers initialization failed");
+    }
+
+    WHBLogPrintf("Starting cover rendering test");
 
     while (running)
     {
@@ -98,7 +104,7 @@ int main(int argc, char **argv)
         if (!running)
             break;
 
-        if (!wiiu_ui_test())
+        if (!wiiu_covers_test(wiiu_video_get_renderer()))
         {
             WHBLogPrintf("UI rendering failed");
             goto cleanup;
@@ -196,6 +202,8 @@ cleanup:
     wiiu_timing_shutdown();
     wiiu_audio_shutdown();
     wiiu_controls_shutdown();
+    wiiu_covers_test_free();
+    wiiu_covers_shutdown();
     wiiu_ui_shutdown();
     wiiu_video_shutdown();
 
