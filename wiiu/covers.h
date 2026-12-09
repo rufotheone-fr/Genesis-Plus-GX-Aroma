@@ -28,6 +28,14 @@ int wiiu_cover_draw(
     const SDL_Rect *area
 );
 
+
+int wiiu_cover_find(
+    SDL_Renderer *renderer,
+    const char *relative_directory,
+    const char *rom_name,
+    cover_t *cover
+);
+
 void wiiu_cover_free(cover_t *cover);
 
 int wiiu_covers_test(SDL_Renderer *renderer);

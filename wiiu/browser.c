@@ -7,6 +7,7 @@
 #include "storage.h"
 #include "ui.h"
 #include "controls.h"
+#include "covers.h"
 
 #define BROWSER_VISIBLE_ROWS 8
 #define BROWSER_ROW_HEIGHT 36
@@ -23,6 +24,19 @@ static size_t first_visible = 0;
 static bool directory_ready = false;
 
 static Uint32 selection_time = 0;
+
+/* Selected ROM cover */
+
+#define COVER_LOAD_DELAY 200
+
+static cover_t selected_cover = {0};
+static bool cover_checked = false;
+
+static void reset_cover(void)
+{
+    wiiu_cover_free(&selected_cover);
+    cover_checked = false;
+}
 
 /* Interface colors */
 
@@ -72,6 +86,7 @@ int wiiu_browser_init(SDL_Renderer *renderer)
     selected = 0;
     first_visible = 0;
     selection_time = SDL_GetTicks();
+    reset_cover();
 
     directory_ready = wiiu_storage_list(
         browser_path,
@@ -196,6 +211,8 @@ static int open_directory(const char *path)
     selected = 0;
     first_visible = 0;
     selection_time = SDL_GetTicks();
+
+    reset_cover();
 
     WHBLogPrintf(
         "Browser: directory: %s (%u entries)",
@@ -328,7 +345,10 @@ static void move_selection(int direction, size_t step)
     adjust_scroll();
 
     if (selected != old_selected)
+    {
         selection_time = SDL_GetTicks();
+        reset_cover();
+    }
 }
 
 /* Update navigation */
@@ -466,6 +486,38 @@ static void display_name(
         if (extension && extension != buffer)
             *extension = '\0';
     }
+}
+
+/* Load cover only after selection stabilizes */
+
+static void update_cover(void)
+{
+    if (cover_checked)
+        return;
+
+    storage_entry_t *entry = get_entry(selected);
+
+    if (!entry || entry->is_directory)
+    {
+        cover_checked = true;
+        return;
+    }
+
+    if (SDL_GetTicks() - selection_time <
+        COVER_LOAD_DELAY)
+        return;
+
+    cover_checked = true;
+
+    const char *relative =
+        browser_path + strlen(BROWSER_ROOT);
+
+    wiiu_cover_find(
+        browser_renderer,
+        relative,
+        entry->name,
+        &selected_cover
+    );
 }
 
 /* Draw browser */
@@ -661,19 +713,44 @@ int wiiu_browser_draw(void)
         );
     }
 
-    /* Cover placeholder */
+    /* Selected ROM cover */
+
+    update_cover();
+
+    SDL_Rect cover_area =
+    {
+        578, 135,
+        237, 222
+    };
 
     wiiu_ui_rect(
-        578, 135,
-        237, 222,
+        cover_area.x,
+        cover_area.y,
+        cover_area.w,
+        cover_area.h,
         background
     );
 
-    wiiu_ui_text(
-        "No cover",
-        650, 235,
-        muted, false
-    );
+    if (!wiiu_cover_draw(
+            browser_renderer,
+            &selected_cover,
+            &cover_area))
+    {
+        const char *message =
+            cover_checked ?
+            "No cover" : "Loading...";
+
+        int width =
+            wiiu_ui_text_width(message, false);
+
+        wiiu_ui_text(
+            message,
+            cover_area.x +
+                (cover_area.w - width) / 2,
+            235,
+            muted, false
+        );
+    }
 
     /* Selected entry information */
 
@@ -796,6 +873,8 @@ int wiiu_browser_draw(void)
 
 void wiiu_browser_shutdown(void)
 {
+    reset_cover();
+
     wiiu_storage_free(&browser_list);
 
     browser_renderer = NULL;

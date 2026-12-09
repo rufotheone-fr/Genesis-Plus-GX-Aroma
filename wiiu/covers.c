@@ -3,7 +3,12 @@
 #include <whb/log.h>
 #include <stdbool.h>
 
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
 #include "covers.h"
+#include "storage.h"
 
 static bool image_initialized = false;
 
@@ -192,6 +197,83 @@ int wiiu_cover_draw(
         NULL,
         &destination
     ) == 0;
+}
+
+
+/* Find matching cover for a ROM */
+
+int wiiu_cover_find(
+    SDL_Renderer *renderer,
+    const char *relative_directory,
+    const char *rom_name,
+    cover_t *cover)
+{
+    if (!renderer || !relative_directory ||
+        !rom_name || !cover)
+        return 0;
+
+    wiiu_cover_free(cover);
+
+    if (!image_initialized)
+        return 0;
+
+    static const char *extensions[] =
+    {
+        ".png", ".PNG",
+        ".jpg", ".JPG",
+        ".jpeg", ".JPEG",
+        ".webp", ".WEBP"
+    };
+
+    char stem[STORAGE_NAME_MAX];
+
+    if (strlen(rom_name) >= sizeof(stem))
+        return 0;
+
+    strcpy(stem, rom_name);
+
+    char *dot = strrchr(stem, '.');
+
+    if (dot && dot != stem)
+        *dot = '\0';
+
+    char path[STORAGE_PATH_MAX];
+
+    for (size_t i = 0;
+         i < sizeof(extensions) / sizeof(extensions[0]);
+         i++)
+    {
+        int length = snprintf(
+            path,
+            sizeof(path),
+            "%s%s%s%s",
+            COVERS_ROOT,
+            relative_directory,
+            stem,
+            extensions[i]
+        );
+
+        if (length < 0 ||
+            (size_t)length >= sizeof(path))
+            continue;
+
+        struct stat info;
+
+        if (stat(path, &info) != 0 ||
+            !S_ISREG(info.st_mode))
+            continue;
+
+        if (wiiu_cover_load(renderer, path, cover))
+            return 1;
+    }
+
+    WHBLogPrintf(
+        "Cover not found or unreadable: %s%s",
+        relative_directory,
+        rom_name
+    );
+
+    return 0;
 }
 
 /* Temporary cover rendering test */
