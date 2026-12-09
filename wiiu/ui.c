@@ -339,6 +339,217 @@ int wiiu_ui_text(
     ) == 0;
 }
 
+
+/* Measure UTF-8 text */
+
+int wiiu_ui_text_width(
+    const char *text,
+    bool bold)
+{
+    TTF_Font *font =
+        bold ? font_bold : font_regular;
+
+    if (!font || !text)
+        return -1;
+
+    if (!text[0])
+        return 0;
+
+    /* Reuse dimensions from cached textures */
+
+    for (int i = 0; i < UI_CACHE_SIZE; i++)
+    {
+        ui_cache_entry_t *entry = &text_cache[i];
+
+        if (entry->texture &&
+            entry->bold == bold &&
+            strcmp(entry->text, text) == 0)
+        {
+            return entry->width;
+        }
+    }
+
+    int width = 0;
+
+    if (TTF_SizeUTF8(font, text, &width, NULL) != 0)
+        return -1;
+
+    return width;
+}
+
+/* Fit text without breaking UTF-8 characters */
+
+int wiiu_ui_text_fit(
+    const char *text,
+    int x,
+    int y,
+    int max_width,
+    SDL_Color color,
+    bool bold)
+{
+    if (!text || max_width <= 0)
+        return 0;
+
+    int width = wiiu_ui_text_width(text, bold);
+
+    if (width < 0)
+        return 0;
+
+    if (width <= max_width)
+        return wiiu_ui_text(
+            text, x, y, color, bold
+        );
+
+    const char *ellipsis = "\xE2\x80\xA6";
+
+    if (wiiu_ui_text_width(ellipsis, bold) > max_width)
+        return 1;
+
+    size_t length = strlen(text);
+
+    char *buffer = malloc(length + 4);
+
+    if (!buffer)
+        return 0;
+
+    memcpy(buffer, text, length + 1);
+
+    while (length > 0)
+    {
+        length--;
+
+        /* Skip UTF-8 continuation bytes */
+
+        while (length > 0 &&
+               ((unsigned char)buffer[length] & 0xC0) == 0x80)
+        {
+            length--;
+        }
+
+        memcpy(buffer + length, ellipsis, 4);
+
+        int fitted_width =
+            wiiu_ui_text_width(buffer, bold);
+
+        if (fitted_width >= 0 &&
+            fitted_width <= max_width)
+        {
+            int result = wiiu_ui_text(
+                buffer, x, y, color, bold
+            );
+
+            free(buffer);
+
+            return result;
+        }
+    }
+
+    free(buffer);
+
+    return wiiu_ui_text(
+        ellipsis, x, y, color, bold
+    );
+}
+
+/* Scroll cached text inside a clipped area */
+
+int wiiu_ui_text_scroll(
+    const char *text,
+    int x,
+    int y,
+    int max_width,
+    SDL_Color color,
+    bool bold,
+    Uint32 elapsed)
+{
+    int width = wiiu_ui_text_width(text, bold);
+
+    if (width < 0 || max_width <= 0)
+        return 0;
+
+    if (width <= max_width)
+        return wiiu_ui_text(
+            text, x, y, color, bold
+        );
+
+    const Uint32 start_pause = 1000;
+    const Uint32 end_pause = 1500;
+    const Uint32 speed = 60;
+
+    int distance = width - max_width;
+
+    Uint32 travel_time =
+        ((Uint32)distance * 1000 + speed - 1) / speed;
+
+    Uint32 cycle =
+        start_pause + travel_time + end_pause;
+
+    Uint32 position = elapsed % cycle;
+
+    int offset = 0;
+
+    if (position >= start_pause + travel_time)
+    {
+        offset = distance;
+    }
+    else if (position > start_pause)
+    {
+        offset =
+            (int)((position - start_pause) * speed / 1000);
+    }
+
+    if (offset > distance)
+        offset = distance;
+
+    SDL_Rect old_clip;
+    SDL_bool had_clip =
+        SDL_RenderIsClipEnabled(ui_renderer);
+
+    SDL_RenderGetClipRect(
+        ui_renderer, &old_clip
+    );
+
+    TTF_Font *font =
+        bold ? font_bold : font_regular;
+
+    SDL_Rect clip =
+    {
+        x, y,
+        max_width,
+        TTF_FontHeight(font) + 4
+    };
+
+    if (had_clip)
+    {
+        SDL_Rect intersection;
+
+        if (!SDL_IntersectRect(
+                &clip, &old_clip, &intersection))
+            return 1;
+
+        clip = intersection;
+    }
+
+    SDL_RenderSetClipRect(
+        ui_renderer, &clip
+    );
+
+    int result = wiiu_ui_text(
+        text,
+        x - offset,
+        y,
+        color,
+        bold
+    );
+
+    SDL_RenderSetClipRect(
+        ui_renderer,
+        had_clip ? &old_clip : NULL
+    );
+
+    return result;
+}
+
 /* Draw filled rectangle */
 
 void wiiu_ui_rect(

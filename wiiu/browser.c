@@ -22,6 +22,8 @@ static size_t first_visible = 0;
 
 static bool directory_ready = false;
 
+static Uint32 selection_time = 0;
+
 /* Interface colors */
 
 static const SDL_Color background =
@@ -69,6 +71,7 @@ int wiiu_browser_init(SDL_Renderer *renderer)
 
     selected = 0;
     first_visible = 0;
+    selection_time = SDL_GetTicks();
 
     directory_ready = wiiu_storage_list(
         browser_path,
@@ -192,6 +195,7 @@ static int open_directory(const char *path)
     directory_ready = true;
     selected = 0;
     first_visible = 0;
+    selection_time = SDL_GetTicks();
 
     WHBLogPrintf(
         "Browser: directory: %s (%u entries)",
@@ -302,6 +306,7 @@ static void open_selected(void)
 
 static void move_selection(int direction, size_t step)
 {
+    size_t old_selected = selected;
     size_t count = entry_count();
 
     if (!count)
@@ -321,6 +326,9 @@ static void move_selection(int direction, size_t step)
     }
 
     adjust_scroll();
+
+    if (selected != old_selected)
+        selection_time = SDL_GetTicks();
 }
 
 /* Update navigation */
@@ -433,6 +441,31 @@ static void draw_cartridge(int x, int y)
         13, 3,
         folder_color
     );
+}
+
+/* Build display name without modifying filename */
+
+static void display_name(
+    const storage_entry_t *entry,
+    bool is_parent,
+    char *buffer,
+    size_t capacity)
+{
+    snprintf(
+        buffer,
+        capacity,
+        "%s",
+        is_parent ? ".." :
+        (entry ? entry->name : "")
+    );
+
+    if (entry && !entry->is_directory)
+    {
+        char *extension = strrchr(buffer, '.');
+
+        if (extension && extension != buffer)
+            *extension = '\0';
+    }
 }
 
 /* Draw browser */
@@ -566,9 +599,12 @@ int wiiu_browser_draw(void)
         bool is_parent =
             has_parent() && index == 0;
 
-        const char *name =
-            is_parent ? ".." :
-            (entry ? entry->name : "");
+        char name[STORAGE_NAME_MAX];
+
+        display_name(
+            entry, is_parent,
+            name, sizeof(name)
+        );
 
         bool is_directory =
             is_parent ||
@@ -599,11 +635,25 @@ int wiiu_browser_draw(void)
             &name_clip
         );
 
-        wiiu_ui_text(
-            name,
-            75, y + 4,
-            text, false
-        );
+        if (index == selected)
+        {
+            wiiu_ui_text_scroll(
+                name,
+                75, y + 4,
+                459,
+                text, false,
+                SDL_GetTicks() - selection_time
+            );
+        }
+        else
+        {
+            wiiu_ui_text_fit(
+                name,
+                75, y + 4,
+                459,
+                text, false
+            );
+        }
 
         SDL_RenderSetClipRect(
             browser_renderer,
@@ -635,9 +685,12 @@ int wiiu_browser_draw(void)
         bool is_parent =
             has_parent() && selected == 0;
 
-        const char *name =
-            is_parent ? ".." :
-            (entry ? entry->name : "");
+        char name[STORAGE_NAME_MAX];
+
+        display_name(
+            entry, is_parent,
+            name, sizeof(name)
+        );
 
         bool is_directory =
             is_parent ||
@@ -651,9 +704,10 @@ int wiiu_browser_draw(void)
             &info_clip
         );
 
-        wiiu_ui_text(
+        wiiu_ui_text_fit(
             name,
             578, 369,
+            237,
             text, false
         );
 
@@ -662,10 +716,26 @@ int wiiu_browser_draw(void)
             NULL
         );
 
-        wiiu_ui_text(
-            is_parent ? "Parent directory" :
-            (is_directory ? "Directory" : "ROM"),
+        const char *format = NULL;
+
+        if (entry && !entry->is_directory)
+            format = strrchr(entry->name, '.');
+
+        char details[64];
+
+        if (format)
+            snprintf(details, sizeof(details),
+                     "Format : %s", format + 1);
+        else
+            snprintf(details, sizeof(details),
+                     "%s",
+                     is_parent ? "Parent directory" :
+                     (is_directory ? "Directory" : "ROM"));
+
+        wiiu_ui_text_fit(
+            details,
             578, 399,
+            237,
             muted, false
         );
     }

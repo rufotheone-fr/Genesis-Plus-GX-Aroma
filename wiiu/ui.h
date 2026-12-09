@@ -19,6 +19,31 @@ int wiiu_ui_text(
     bool bold
 );
 
+
+int wiiu_ui_text_width(
+    const char *text,
+    bool bold
+);
+
+int wiiu_ui_text_fit(
+    const char *text,
+    int x,
+    int y,
+    int max_width,
+    SDL_Color color,
+    bool bold
+);
+
+int wiiu_ui_text_scroll(
+    const char *text,
+    int x,
+    int y,
+    int max_width,
+    SDL_Color color,
+    bool bold,
+    Uint32 elapsed
+);
+
 void wiiu_ui_rect(
     int x,
     int y,
