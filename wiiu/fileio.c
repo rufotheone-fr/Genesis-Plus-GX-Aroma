@@ -43,6 +43,7 @@
 #include "shared.h"
 #include <zlib.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <whb/log.h>
@@ -133,6 +134,266 @@ static int check_zip(const char *filename)
            );
 }
 
+
+/* Public ZIP detection */
+
+int wiiu_file_is_zip(const char *filename)
+{
+    if (!filename || !filename[0])
+        return 0;
+
+    const char *dot = strrchr(filename, '.');
+
+    return check_zip(filename) ||
+           (dot && strcasecmp(dot, ".zip") == 0);
+}
+
+/* Release ZIP inventory */
+
+void wiiu_zip_free(zip_list_t *list)
+{
+    if (!list)
+        return;
+
+    free(list->entries);
+
+    list->entries = NULL;
+    list->count = 0;
+}
+
+/* Compare entries by name, then archive index */
+
+static int compare_zip_entries(
+    const void *a,
+    const void *b)
+{
+    const zip_entry_t *ea = a;
+    const zip_entry_t *eb = b;
+
+    int result = strcasecmp(ea->name, eb->name);
+
+    if (result)
+        return result;
+
+    return (ea->index > eb->index) -
+           (ea->index < eb->index);
+}
+
+/* Read ZIP directory without decompressing ROMs */
+
+int wiiu_zip_list(
+    const char *filename,
+    zip_list_t *list)
+{
+    if (!filename || !list)
+        return 0;
+
+    wiiu_zip_free(list);
+
+    unzFile fd = unzOpen(filename);
+
+    if (!fd)
+        return load_error(filename, "Invalid ZIP");
+
+    unz_global_info global;
+
+    if (unzGetGlobalInfo(fd, &global) != UNZ_OK)
+        goto failure;
+
+    if (global.number_entry == 0)
+    {
+        unzClose(fd);
+        return 1;
+    }
+
+    size_t capacity = 0;
+    unsigned long index = 0;
+
+    unz_file_info info;
+    char name[ZIP_NAME_MAX];
+
+    int ret = unzGoToFirstFile(fd);
+
+    while (ret == UNZ_OK)
+    {
+        memset(name, 0, sizeof(name));
+
+        ret = unzGetCurrentFileInfo(
+            fd, &info,
+            name, sizeof(name),
+            NULL, 0,
+            NULL, 0
+        );
+
+        if (ret != UNZ_OK)
+            goto failure;
+
+        if (info.size_filename >= sizeof(name))
+            goto failure;
+
+        size_t length = strlen(name);
+
+        if (length != info.size_filename)
+            goto failure;
+
+        if (length > 0 &&
+            name[length - 1] != '/' &&
+            name[length - 1] != '\\' &&
+            is_cartridge(name))
+        {
+            if (list->count >= ZIP_MAX_ROMS)
+                goto failure;
+
+            if (list->count == capacity)
+            {
+                size_t new_capacity =
+                    capacity ? capacity * 2 : 16;
+
+                if (new_capacity > ZIP_MAX_ROMS)
+                    new_capacity = ZIP_MAX_ROMS;
+
+                zip_entry_t *entries = realloc(
+                    list->entries,
+                    new_capacity * sizeof(zip_entry_t)
+                );
+
+                if (!entries)
+                    goto failure;
+
+                list->entries = entries;
+                capacity = new_capacity;
+            }
+
+            zip_entry_t *entry =
+                &list->entries[list->count];
+
+            memset(entry, 0, sizeof(*entry));
+
+            memcpy(entry->name, name, length + 1);
+
+            entry->index = index;
+            entry->size = info.uncompressed_size;
+            entry->crc = info.crc;
+            entry->method = info.compression_method;
+            entry->flags = info.flag;
+
+            list->count++;
+        }
+
+        index++;
+
+        ret = unzGoToNextFile(fd);
+    }
+
+    if (ret != UNZ_END_OF_LIST_OF_FILE ||
+        index != global.number_entry)
+        goto failure;
+
+    if (unzClose(fd) != UNZ_OK)
+    {
+        wiiu_zip_free(list);
+        return load_error(filename, "ZIP close failed");
+    }
+
+    if (list->count > 1)
+    {
+        qsort(
+            list->entries,
+            list->count,
+            sizeof(zip_entry_t),
+            compare_zip_entries
+        );
+    }
+
+    WHBLogPrintf(
+        "ZIP inventory: %u ROMs in %s",
+        (unsigned int)list->count,
+        filename
+    );
+
+    return 1;
+
+failure:
+
+    unzClose(fd);
+    wiiu_zip_free(list);
+
+    return load_error(
+        filename,
+        "ZIP inventory failed"
+    );
+}
+
+
+/* Explicit ZIP entry selection */
+
+static int zip_selection_active = 0;
+static char zip_selection_path[1024];
+static zip_entry_t zip_selection_entry;
+
+void wiiu_zip_clear_selection(void)
+{
+    zip_selection_active = 0;
+
+    memset(
+        zip_selection_path,
+        0,
+        sizeof(zip_selection_path)
+    );
+
+    memset(
+        &zip_selection_entry,
+        0,
+        sizeof(zip_selection_entry)
+    );
+}
+
+int wiiu_zip_select(
+    const char *filename,
+    const zip_entry_t *entry)
+{
+    wiiu_zip_clear_selection();
+
+    if (!filename || !filename[0] || !entry)
+        return 0;
+
+    if (strlen(filename) >= sizeof(zip_selection_path))
+        return 0;
+
+    if (!memchr(entry->name, '\0', sizeof(entry->name)))
+        return 0;
+
+    if (!is_cartridge(entry->name))
+        return 0;
+
+    if (entry->size == 0)
+        return 0;
+
+    /* Encrypted entries are not supported */
+
+    if (entry->flags & 1)
+        return 0;
+
+    /* Stored or Deflate compression only */
+
+    if (entry->method != 0 && entry->method != 8)
+        return 0;
+
+    strcpy(zip_selection_path, filename);
+
+    zip_selection_entry = *entry;
+    zip_selection_active = 1;
+
+    WHBLogPrintf(
+        "ZIP selection: index %lu, CRC %08lX, %s",
+        entry->index,
+        entry->crc,
+        entry->name
+    );
+
+    return 1;
+}
+
 /* Load a single compatible file from a ZIP archive */
 
 static int load_zip(
@@ -154,6 +415,11 @@ static int load_zip(
 
     int matches = 0;
     int size = 0;
+
+    int explicit_selection =
+        extension &&
+        zip_selection_active &&
+        strcmp(filename, zip_selection_path) == 0;
 
     int ret = unzGoToFirstFile(fd);
 
@@ -179,7 +445,9 @@ static int load_zip(
         if (length > 0 &&
             name[length - 1] != '/' &&
             name[length - 1] != '\\' &&
-            (!extension || is_cartridge(name)))
+            (!extension || is_cartridge(name)) &&
+            (!explicit_selection ||
+             index == zip_selection_entry.index))
         {
             selected_index = index;
             matches++;
@@ -232,6 +500,45 @@ static int load_zip(
             NULL, 0,
             NULL, 0) != UNZ_OK)
         goto failure;
+
+
+    if (explicit_selection)
+    {
+        if (strcmp(name, zip_selection_entry.name) != 0 ||
+            info.crc != zip_selection_entry.crc ||
+            info.uncompressed_size != zip_selection_entry.size ||
+            info.compression_method != zip_selection_entry.method ||
+            info.flag != zip_selection_entry.flags)
+        {
+            unzClose(fd);
+
+            return load_error(
+                filename,
+                "ZIP entry changed since selection"
+            );
+        }
+    }
+
+    if (info.flag & 1)
+    {
+        unzClose(fd);
+
+        return load_error(
+            filename,
+            "Encrypted ZIP entry"
+        );
+    }
+
+    if (info.compression_method != 0 &&
+        info.compression_method != 8)
+    {
+        unzClose(fd);
+
+        return load_error(
+            filename,
+            "Unsupported ZIP compression"
+        );
+    }
 
     if (info.uncompressed_size == 0 ||
         info.uncompressed_size > (uLong)maxsize)

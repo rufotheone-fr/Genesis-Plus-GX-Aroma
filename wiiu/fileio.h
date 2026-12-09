@@ -42,7 +42,54 @@
 #ifndef _FILEIO_H_
 #define _FILEIO_H_
 
+
+#include <stddef.h>
+
+#define ZIP_NAME_MAX 1024
+#define ZIP_MAX_ROMS 4096
+
+typedef struct
+{
+    char name[ZIP_NAME_MAX];
+
+    unsigned long index;
+    unsigned long size;
+    unsigned long crc;
+    unsigned long method;
+    unsigned long flags;
+
+} zip_entry_t;
+
+typedef struct
+{
+    zip_entry_t *entries;
+    size_t count;
+
+} zip_list_t;
+
+/* ZIP inventory interface */
+
+int wiiu_file_is_zip(const char *filename);
+
+int wiiu_zip_list(
+    const char *filename,
+    zip_list_t *list
+);
+
+void wiiu_zip_free(zip_list_t *list);
+
+
+/* Select a specific ROM inside an archive */
+
+int wiiu_zip_select(
+    const char *filename,
+    const zip_entry_t *entry
+);
+
+void wiiu_zip_clear_selection(void);
+
 /* Function prototypes */
+
 extern int load_archive(char *filename, unsigned char *buffer, int maxsize, char *extension);
 
 #endif /* _FILEIO_H_ */

@@ -121,6 +121,27 @@ failure:
     return 0;
 }
 
+
+int wiiu_emulation_start_zip(
+    char *path,
+    const zip_entry_t *entry)
+{
+    if (!wiiu_zip_select(path, entry))
+    {
+        WHBLogPrintf(
+            "Emulation: invalid ZIP selection"
+        );
+
+        return 0;
+    }
+
+    int result = wiiu_emulation_start(path);
+
+    wiiu_zip_clear_selection();
+
+    return result;
+}
+
 int wiiu_emulation_frame(void)
 {
     if (!emulation_ready)

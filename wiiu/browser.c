@@ -138,6 +138,18 @@ static uint32_t previous_keys = 0;
 static uint32_t repeat_key = 0;
 static Uint32 repeat_time = 0;
 
+static bool wait_release = false;
+
+void wiiu_browser_reset_input(void)
+{
+    previous_keys = 0;
+    repeat_key = 0;
+    repeat_time = 0;
+
+    wait_release = true;
+}
+
+
 /* Check whether a parent directory exists */
 
 static bool has_parent(void)
@@ -392,6 +404,17 @@ static void move_selection(int direction, size_t step)
 void wiiu_browser_update(void)
 {
     uint32_t keys = wiiu_controls_menu();
+
+    if (wait_release)
+    {
+        previous_keys = keys;
+
+        if (keys == 0)
+            wait_release = false;
+
+        return;
+    }
+
     uint32_t pressed = keys & ~previous_keys;
 
     previous_keys = keys;
