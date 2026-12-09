@@ -11,6 +11,11 @@ int wiiu_browser_init(SDL_Renderer *renderer);
 
 void wiiu_browser_update(void);
 
+int wiiu_browser_take_rom(
+    char *path,
+    size_t capacity
+);
+
 int wiiu_browser_draw(void);
 
 void wiiu_browser_shutdown(void);

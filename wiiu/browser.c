@@ -25,6 +25,24 @@ static bool directory_ready = false;
 
 static Uint32 selection_time = 0;
 
+static char pending_rom[STORAGE_PATH_MAX] = {0};
+
+int wiiu_browser_take_rom(
+    char *path,
+    size_t capacity)
+{
+    if (!pending_rom[0] || !path ||
+        strlen(pending_rom) >= capacity)
+        return 0;
+
+    strcpy(path, pending_rom);
+
+    pending_rom[0] = '\0';
+
+    return 1;
+}
+
+
 /* Selected ROM cover */
 
 #define COVER_LOAD_DELAY 200
@@ -291,9 +309,27 @@ static void open_selected(void)
 
     if (!entry->is_directory)
     {
-        WHBLogPrintf(
-            "Browser: ROM selected: %s",
+        int length = snprintf(
+            pending_rom,
+            sizeof(pending_rom),
+            "%s%s",
+            browser_path,
             entry->name
+        );
+
+        if (length < 0 ||
+            (size_t)length >= sizeof(pending_rom))
+        {
+            pending_rom[0] = '\0';
+
+            WHBLogPrintf("Browser: ROM path too long");
+
+            return;
+        }
+
+        WHBLogPrintf(
+            "Browser: launch requested: %s",
+            pending_rom
         );
 
         return;

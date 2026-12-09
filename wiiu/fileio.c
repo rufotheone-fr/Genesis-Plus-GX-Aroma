@@ -3,7 +3,7 @@
  *
  *  Load a normal file, or ZIP/GZ archive into ROM buffer.
  *  Returns loaded ROM size (zero if an error occured)
- *  
+ *
  *
  *  Copyright (C) 1998, 1999, 2000, 2001, 2002, 2003  Charles Mac Donald
  *  modified by Eke-Eke (Genesis Plus GX)
@@ -42,120 +42,384 @@
 
 #include "shared.h"
 #include <zlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <whb/log.h>
 
-static int check_zip(char *filename);
+/* Report a loading error */
 
-int load_archive(char *filename, unsigned char *buffer, int maxsize, char *extension)
+static int load_error(
+    const char *filename,
+    const char *reason)
 {
-  int size = 0;
-  
-  if(check_zip(filename))
-  {
-    unz_file_info info;
-    int ret = 0;
-    char fname[256];
+    WHBLogPrintf(
+        "FileIO: %s: %s",
+        reason,
+        filename
+    );
 
-    /* Attempt to open the archive */
-    unzFile *fd = unzOpen(filename);
-    if (!fd) return 0;
-
-    /* Go to first file in archive */
-    ret = unzGoToFirstFile(fd);
-    if(ret != UNZ_OK)
-    {
-      unzClose(fd);
-      return 0;
-    }
-
-    /* Get file informations and update filename */
-    ret = unzGetCurrentFileInfo(fd, &info, fname, 256, NULL, 0, NULL, 0);
-    if(ret != UNZ_OK)
-    {
-      unzClose(fd);
-      return 0;
-    }
-
-    /* Compressed filename extension */
-    if (extension)
-    {
-      strncpy(extension, &fname[strlen(fname) - 3], 3);
-      extension[3] = 0;
-    }
-
-    /* Open the file for reading */
-    ret = unzOpenCurrentFile(fd);
-    if(ret != UNZ_OK)
-    {
-      unzClose(fd);
-      return 0;
-    }
-
-    /* Retrieve uncompressed file size */
-    if(info.uncompressed_size > (uLong)maxsize)
-    {
-      size = maxsize;
-    }
-    else
-    {
-      size = info.uncompressed_size;
-    }
-
-    /* Read (decompress) the file */
-    ret = unzReadCurrentFile(fd, buffer, size);
-    if(ret != size)
-    {
-      unzCloseCurrentFile(fd);
-      unzClose(fd);
-      return 0;
-    }
-
-    /* Close the current file */
-    ret = unzCloseCurrentFile(fd);
-    if(ret != UNZ_OK)
-    {
-      unzClose(fd);
-      return 0;
-    }
-
-    /* Close the archive */
-    ret = unzClose(fd);
-    if(ret != UNZ_OK) return 0;
-  }
-  else
-  {
-    /* Open file */
-    gzFile gd = gzopen(filename, "rb");
-    if (!gd) return 0;
-
-    /* Read file data */
-    size = gzread(gd, buffer, maxsize);
-
-    /* filename extension */
-    if (extension)
-    {
-      strncpy(extension, &filename[strlen(filename) - 3], 3);
-      extension[3] = 0;
-    }
-
-    /* Close file */
-    gzclose(gd);
-  }
-
-  /* Return loaded ROM size */
-  return size;
+    return 0;
 }
 
-/*
-    Verifies if a file is a ZIP archive or not.
-    Returns: 1= ZIP archive, 0= not a ZIP archive
-*/
-static int check_zip(char *filename)
+/* Supported cartridge extensions */
+
+static int is_cartridge(const char *name)
 {
-  uint8 buf[2];
-  FILE *fd = fopen(filename, "rb");
-  if(!fd) return (0);
-  fread(buf, 2, 1, fd);
-  fclose(fd);
-  if(memcmp(buf, "PK", 2) == 0) return (1);
-  return (0);
+    static const char *extensions[] =
+    {
+        ".md", ".gen", ".bin", ".smd",
+        ".sms", ".gg", ".sg", ".pico",
+        ".mdx"
+    };
+
+    const char *dot = strrchr(name, '.');
+
+    if (!dot)
+        return 0;
+
+    for (size_t i = 0;
+         i < sizeof(extensions) / sizeof(extensions[0]);
+         i++)
+    {
+        if (strcasecmp(dot, extensions[i]) == 0)
+            return 1;
+    }
+
+    return 0;
+}
+
+/* Preserve the extension format expected by the core */
+
+static void get_extension(
+    const char *name,
+    char *extension)
+{
+    if (!extension)
+        return;
+
+    size_t length = strlen(name);
+
+    memset(extension, 0, 4);
+
+    if (length >= 3)
+        memcpy(extension, name + length - 3, 3);
+}
+
+/* Detect ZIP files safely */
+
+static int check_zip(const char *filename)
+{
+    unsigned char magic[4];
+
+    FILE *fd = fopen(filename, "rb");
+
+    if (!fd)
+        return 0;
+
+    size_t count = fread(magic, 1, sizeof(magic), fd);
+
+    fclose(fd);
+
+    if (count != sizeof(magic))
+        return 0;
+
+    return magic[0] == 'P' &&
+           magic[1] == 'K' &&
+           (
+               (magic[2] == 3 && magic[3] == 4) ||
+               (magic[2] == 5 && magic[3] == 6) ||
+               (magic[2] == 7 && magic[3] == 8)
+           );
+}
+
+/* Load a single compatible file from a ZIP archive */
+
+static int load_zip(
+    const char *filename,
+    unsigned char *buffer,
+    int maxsize,
+    char *extension)
+{
+    unzFile fd = unzOpen(filename);
+
+    if (!fd)
+        return load_error(filename, "Invalid ZIP");
+
+    unz_file_info info;
+    char name[1024];
+
+    unsigned long index = 0;
+    unsigned long selected_index = 0;
+
+    int matches = 0;
+    int size = 0;
+
+    int ret = unzGoToFirstFile(fd);
+
+    while (ret == UNZ_OK)
+    {
+        memset(name, 0, sizeof(name));
+
+        ret = unzGetCurrentFileInfo(
+            fd, &info,
+            name, sizeof(name),
+            NULL, 0,
+            NULL, 0
+        );
+
+        if (ret != UNZ_OK)
+            goto failure;
+
+        if (info.size_filename >= sizeof(name))
+            goto failure;
+
+        size_t length = strlen(name);
+
+        if (length > 0 &&
+            name[length - 1] != '/' &&
+            name[length - 1] != '\\' &&
+            (!extension || is_cartridge(name)))
+        {
+            selected_index = index;
+            matches++;
+
+            if (matches > 1)
+            {
+                unzClose(fd);
+
+                return load_error(
+                    filename,
+                    "Multiple compatible ZIP entries"
+                );
+            }
+        }
+
+        index++;
+
+        ret = unzGoToNextFile(fd);
+    }
+
+    if (ret != UNZ_END_OF_LIST_OF_FILE)
+        goto failure;
+
+    if (matches != 1)
+    {
+        unzClose(fd);
+
+        return load_error(
+            filename,
+            "No compatible ZIP entry"
+        );
+    }
+
+    /* Return to the selected entry */
+
+    if (unzGoToFirstFile(fd) != UNZ_OK)
+        goto failure;
+
+    for (unsigned long i = 0; i < selected_index; i++)
+    {
+        if (unzGoToNextFile(fd) != UNZ_OK)
+            goto failure;
+    }
+
+    memset(name, 0, sizeof(name));
+
+    if (unzGetCurrentFileInfo(
+            fd, &info,
+            name, sizeof(name),
+            NULL, 0,
+            NULL, 0) != UNZ_OK)
+        goto failure;
+
+    if (info.uncompressed_size == 0 ||
+        info.uncompressed_size > (uLong)maxsize)
+    {
+        unzClose(fd);
+
+        return load_error(
+            filename,
+            "Invalid uncompressed size"
+        );
+    }
+
+    size = (int)info.uncompressed_size;
+
+    if (unzOpenCurrentFile(fd) != UNZ_OK)
+        goto failure;
+
+    int total = 0;
+
+    while (total < size)
+    {
+        int count = unzReadCurrentFile(
+            fd,
+            buffer + total,
+            size - total
+        );
+
+        if (count <= 0)
+        {
+            unzCloseCurrentFile(fd);
+            goto failure;
+        }
+
+        total += count;
+    }
+
+    /* Verify end of stream */
+
+    unsigned char extra;
+
+    ret = unzReadCurrentFile(fd, &extra, 1);
+
+    if (ret != 0)
+    {
+        unzCloseCurrentFile(fd);
+        goto failure;
+    }
+
+    /* Verify CRC */
+
+    if (unzCloseCurrentFile(fd) != UNZ_OK)
+        goto failure;
+
+    if (unzClose(fd) != UNZ_OK)
+        return load_error(filename, "ZIP close failed");
+
+    get_extension(name, extension);
+
+    WHBLogPrintf(
+        "FileIO: ZIP entry: %s (%d bytes)",
+        name, size
+    );
+
+    return size;
+
+failure:
+
+    unzClose(fd);
+
+    return load_error(
+        filename,
+        "ZIP read or CRC error"
+    );
+}
+
+/* Load a regular file or GZIP stream */
+
+static int load_regular(
+    const char *filename,
+    unsigned char *buffer,
+    int maxsize,
+    char *extension)
+{
+    gzFile fd = gzopen(filename, "rb");
+
+    if (!fd)
+        return load_error(filename, "Open failed");
+
+    int total = 0;
+    int count = 0;
+
+    while (total < maxsize)
+    {
+        count = gzread(
+            fd,
+            buffer + total,
+            maxsize - total
+        );
+
+        if (count < 0)
+        {
+            gzclose(fd);
+
+            return load_error(
+                filename,
+                "Read error"
+            );
+        }
+
+        if (count == 0)
+            break;
+
+        total += count;
+    }
+
+    /* Reject oversized files instead of truncating them */
+
+    if (total == maxsize)
+    {
+        unsigned char extra;
+
+        count = gzread(fd, &extra, 1);
+
+        if (count != 0)
+        {
+            gzclose(fd);
+
+            return load_error(
+                filename,
+                "File too large or unreadable"
+            );
+        }
+    }
+
+    int zerror = Z_OK;
+
+    gzerror(fd, &zerror);
+
+    int close_result = gzclose(fd);
+
+    if ((zerror != Z_OK && zerror != Z_STREAM_END) ||
+        close_result != Z_OK)
+    {
+        return load_error(
+            filename,
+            "Invalid file stream"
+        );
+    }
+
+    if (total == 0)
+        return load_error(filename, "Empty file");
+
+    get_extension(filename, extension);
+
+    WHBLogPrintf(
+        "FileIO: loaded %s (%d bytes)",
+        filename, total
+    );
+
+    return total;
+}
+
+/* Main core file loading interface */
+
+int load_archive(
+    char *filename,
+    unsigned char *buffer,
+    int maxsize,
+    char *extension)
+{
+    if (!filename || !filename[0] ||
+        !buffer || maxsize <= 0)
+        return 0;
+
+    if (extension)
+        memset(extension, 0, 4);
+
+    const char *dot = strrchr(filename, '.');
+
+    int zip = check_zip(filename) ||
+              (dot && strcasecmp(dot, ".zip") == 0);
+
+    if (zip)
+        return load_zip(
+            filename, buffer, maxsize, extension
+        );
+
+    return load_regular(
+        filename, buffer, maxsize, extension
+    );
 }

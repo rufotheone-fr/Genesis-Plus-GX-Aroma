@@ -1,0 +1,163 @@
+#include <SDL2/SDL.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <whb/log.h>
+
+#include "shared.h"
+#include "emulation.h"
+#include "video.h"
+#include "audio.h"
+#include "timing.h"
+
+#define VIDEO_WIDTH     720
+#define VIDEO_HEIGHT    576
+#define SOUND_FREQUENCY 48000
+
+static uint16_t framebuffer[VIDEO_WIDTH * VIDEO_HEIGHT]
+    __attribute__((aligned(64)));
+
+static bool core_audio_ready = false;
+static bool platform_audio_ready = false;
+static bool timing_ready = false;
+static bool emulation_ready = false;
+
+int wiiu_emulation_start(char *path)
+{
+    if (!path || !path[0] || emulation_ready)
+        return 0;
+
+    if (strlen(path) >= sizeof(rompath))
+    {
+        WHBLogPrintf(
+            "Emulation: ROM path exceeds %u bytes",
+            (unsigned int)(sizeof(rompath) - 1)
+        );
+
+        return 0;
+    }
+
+    WHBLogPrintf("Emulation: loading %s", path);
+
+    set_config_defaults();
+
+    system_bios = 0;
+    memset(boot_rom, 0xFF, sizeof(boot_rom));
+
+    memset(&bitmap, 0, sizeof(t_bitmap));
+    memset(framebuffer, 0, sizeof(framebuffer));
+
+    bitmap.width = VIDEO_WIDTH;
+    bitmap.height = VIDEO_HEIGHT;
+    bitmap.pitch = VIDEO_WIDTH * sizeof(uint16_t);
+    bitmap.data = (unsigned char *)framebuffer;
+    bitmap.viewport.changed = 3;
+
+    if (!load_rom(path))
+    {
+        WHBLogPrintf("Emulation: ROM loading failed");
+        return 0;
+    }
+
+    if (system_hw != SYSTEM_MD)
+    {
+        WHBLogPrintf(
+            "Emulation: hardware not yet enabled: 0x%02X",
+            system_hw
+        );
+
+        return 0;
+    }
+
+    WHBLogPrintf(
+        "Emulation: game: %.48s",
+        rominfo.international
+    );
+
+    if (audio_init(SOUND_FREQUENCY, 0) != 0)
+    {
+        WHBLogPrintf("Emulation: core audio init failed");
+        return 0;
+    }
+
+    core_audio_ready = true;
+
+    system_init();
+    system_reset();
+
+    if (!wiiu_audio_init())
+    {
+        WHBLogPrintf("Emulation: audio init failed");
+        goto failure;
+    }
+
+    platform_audio_ready = true;
+
+    if (SDL_RenderSetLogicalSize(
+            wiiu_video_get_renderer(),
+            640, 480) != 0)
+    {
+        WHBLogPrintf(
+            "Emulation: logical size error: %s",
+            SDL_GetError()
+        );
+
+        goto failure;
+    }
+
+    wiiu_timing_init();
+
+    timing_ready = true;
+    emulation_ready = true;
+
+    WHBLogPrintf("Emulation: started");
+
+    return 1;
+
+failure:
+
+    wiiu_emulation_shutdown();
+
+    return 0;
+}
+
+int wiiu_emulation_frame(void)
+{
+    if (!emulation_ready)
+        return 0;
+
+    if (wiiu_timing_should_emulate())
+    {
+        system_frame_gen(0);
+
+        wiiu_timing_frame();
+
+        if (!wiiu_audio_update())
+            return 0;
+    }
+
+    return wiiu_video_draw();
+}
+
+void wiiu_emulation_shutdown(void)
+{
+    if (timing_ready)
+    {
+        wiiu_timing_shutdown();
+        timing_ready = false;
+    }
+
+    if (platform_audio_ready)
+    {
+        wiiu_audio_shutdown();
+        platform_audio_ready = false;
+    }
+
+    if (core_audio_ready)
+    {
+        audio_shutdown();
+        core_audio_ready = false;
+    }
+
+    emulation_ready = false;
+}

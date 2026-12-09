@@ -2,8 +2,6 @@
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <stdbool.h>
 
 #include <whb/log.h>
@@ -12,66 +10,61 @@
 #include "shared.h"
 #include "video.h"
 #include "controls.h"
-#include "audio.h"
-#include "timing.h"
 #include "storage.h"
 #include "ui.h"
 #include "covers.h"
 #include "browser.h"
+#include "emulation.h"
 
-#define VIDEO_WIDTH     720
-#define VIDEO_HEIGHT    576
-#define SOUND_FREQUENCY 48000
-
-static char rom_path[] =
-    "fs:/vol/external01/wiiu/apps/genesis_plus_gx/test.md";
-
-static uint16_t framebuffer[VIDEO_WIDTH * VIDEO_HEIGHT]
-    __attribute__((aligned(64)));
-
+typedef enum
+{
+    APP_BROWSER,
+    APP_EMULATION
+} app_state_t;
 
 int main(int argc, char **argv)
 {
     int result = 1;
-    bool audio_ready = false;
+
     bool running = true;
+    bool error_ready = false;
+
+    app_state_t state = APP_BROWSER;
+
+    char rom_path[STORAGE_PATH_MAX] = {0};
+
+    Uint32 error_time = 0;
+    bool launch_error = false;
 
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.06 - Interactive ROM browser");
+    WHBLogPrintf("Version 0.06 - ROM launch test");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
 
-    if (SDL_Init(SDL_INIT_VIDEO |
-                 SDL_INIT_EVENTS | SDL_INIT_JOYSTICK | SDL_INIT_AUDIO) != 0)
+    if (SDL_Init(
+            SDL_INIT_VIDEO |
+            SDL_INIT_EVENTS |
+            SDL_INIT_JOYSTICK |
+            SDL_INIT_AUDIO) != 0)
     {
-        WHBLogPrintf("SDL_Init error: %s", SDL_GetError());
+        WHBLogPrintf(
+            "SDL_Init error: %s",
+            SDL_GetError()
+        );
+
         goto cleanup;
     }
 
-    WHBLogPrintf("Video driver: %s",
-                 SDL_GetCurrentVideoDriver());
+    WHBLogPrintf(
+        "Video driver: %s",
+        SDL_GetCurrentVideoDriver()
+    );
 
     error_init();
-    set_config_defaults();
-
-    system_bios = 0;
-    memset(boot_rom, 0xFF, sizeof(boot_rom));
-
-    memset(&bitmap, 0, sizeof(t_bitmap));
-    memset(framebuffer, 0, sizeof(framebuffer));
-
-    bitmap.width = VIDEO_WIDTH;
-    bitmap.height = VIDEO_HEIGHT;
-    bitmap.pitch = VIDEO_WIDTH * sizeof(uint16_t);
-    bitmap.data = (unsigned char *)framebuffer;
-    bitmap.viewport.changed = 3;
-
-    /* Storage is now handled by the browser. */
-
-    /* Temporary UI test */
+    error_ready = true;
 
     if (!wiiu_video_init())
     {
@@ -79,7 +72,10 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
-    if (!wiiu_ui_init(wiiu_video_get_renderer()))
+    SDL_Renderer *renderer =
+        wiiu_video_get_renderer();
+
+    if (!wiiu_ui_init(renderer))
     {
         WHBLogPrintf("UI initialization failed");
         goto cleanup;
@@ -90,7 +86,7 @@ int main(int argc, char **argv)
         WHBLogPrintf("Covers initialization failed");
     }
 
-    if (!wiiu_browser_init(wiiu_video_get_renderer()))
+    if (!wiiu_browser_init(renderer))
     {
         WHBLogPrintf("Browser initialization failed");
         goto cleanup;
@@ -98,7 +94,7 @@ int main(int argc, char **argv)
 
     wiiu_controls_init();
 
-    WHBLogPrintf("Starting interactive ROM browser");
+    WHBLogPrintf("Application state: BROWSER");
 
     while (running)
     {
@@ -113,94 +109,119 @@ int main(int argc, char **argv)
         if (!running)
             break;
 
-        wiiu_browser_update();
-
-        if (!wiiu_browser_draw())
+        switch (state)
         {
-            WHBLogPrintf("UI rendering failed");
-            goto cleanup;
-        }
-    }
-
-    result = 0;
-    goto cleanup;
-
-    WHBLogPrintf("Loading test.md...");
-
-    if (!load_rom(rom_path))
-    {
-        WHBLogPrintf("ROM loading failed");
-        goto cleanup;
-    }
-
-    if (system_hw != SYSTEM_MD)
-    {
-        WHBLogPrintf("Expected Mega Drive ROM");
-        goto cleanup;
-    }
-
-    WHBLogPrintf("Game: %.48s", rominfo.international);
-
-    if (audio_init(SOUND_FREQUENCY, 0) != 0)
-    {
-        WHBLogPrintf("Core audio initialization failed");
-        goto cleanup;
-    }
-    audio_ready = true;
-
-    system_init();
-    system_reset();
-
-    if (!wiiu_video_init())
-    {
-        WHBLogPrintf("Video initialization failed");
-        goto cleanup;
-    }
-
-    wiiu_controls_init();
-
-    if (!wiiu_audio_init())
-    {
-        WHBLogPrintf("Audio initialization failed");
-        goto cleanup;
-    }
-
-    wiiu_timing_init();
-
-    WHBLogPrintf("Starting emulation");
-
-    while (running)
-    {
-        SDL_Event event;
-
-        while (SDL_PollEvent(&event))
-        {
-            if (event.type == SDL_QUIT)
+            case APP_BROWSER:
             {
-                running = false;
+                wiiu_browser_update();
+
+                if (wiiu_browser_take_rom(
+                        rom_path,
+                        sizeof(rom_path)))
+                {
+                    WHBLogPrintf(
+                        "Application: launching ROM"
+                    );
+
+                    launch_error = false;
+
+                    if (wiiu_emulation_start(rom_path))
+                    {
+                        state = APP_EMULATION;
+
+                        WHBLogPrintf(
+                            "Application state: EMULATION"
+                        );
+
+                        break;
+                    }
+
+                    wiiu_emulation_shutdown();
+
+                    if (SDL_RenderSetLogicalSize(
+                            renderer,
+                            UI_WIDTH,
+                            UI_HEIGHT) != 0)
+                    {
+                        goto cleanup;
+                    }
+
+                    WHBLogPrintf(
+                        "Application: launch failed"
+                    );
+
+                    WHBLogPrintf(
+                        "Application state: BROWSER"
+                    );
+
+                    launch_error = true;
+                    error_time = SDL_GetTicks();
+                }
+
+                if (launch_error)
+                {
+                    if (SDL_GetTicks() - error_time < 2000)
+                    {
+                        SDL_Color background =
+                            {16, 22, 32, 255};
+
+                        SDL_Color warning =
+                            {255, 130, 130, 255};
+
+                        SDL_Color text =
+                            {240, 244, 250, 255};
+
+                        wiiu_ui_rect(
+                            0, 0,
+                            UI_WIDTH, UI_HEIGHT,
+                            background
+                        );
+
+                        wiiu_ui_text(
+                            "Unable to launch ROM",
+                            240, 190,
+                            warning, true
+                        );
+
+                        wiiu_ui_text(
+                            "Returning to browser...",
+                            290, 240,
+                            text, false
+                        );
+
+                        SDL_RenderPresent(renderer);
+
+                        break;
+                    }
+
+                    launch_error = false;
+                }
+
+                if (!wiiu_browser_draw())
+                {
+                    WHBLogPrintf(
+                        "Browser rendering failed"
+                    );
+
+                    goto cleanup;
+                }
+
+                break;
             }
-        }
 
-        if (!running)
-            break;
-
-        /* Emulate only when the next frame is due */
-        if (wiiu_timing_should_emulate())
-        {
-            system_frame_gen(0);
-            wiiu_timing_frame();
-
-            /* Generate and play audio */
-            if (!wiiu_audio_update())
+            case APP_EMULATION:
             {
-                goto cleanup;
-            }
-        }
+                if (!wiiu_emulation_frame())
+                {
+                    WHBLogPrintf(
+                        "Emulation frame failed"
+                    );
 
-        /* Display the emulated frame */
-        if (!wiiu_video_draw())
-        {
-            goto cleanup;
+                    goto cleanup;
+                }
+
+                break;
+            }
         }
     }
 
@@ -210,20 +231,15 @@ cleanup:
 
     WHBLogPrintf("Shutting down Genesis Plus GX");
 
-    wiiu_timing_shutdown();
-    wiiu_audio_shutdown();
+    wiiu_emulation_shutdown();
     wiiu_controls_shutdown();
     wiiu_browser_shutdown();
     wiiu_covers_shutdown();
     wiiu_ui_shutdown();
     wiiu_video_shutdown();
 
-    if (audio_ready)
-    {
-        audio_shutdown();
-    }
-
-    error_shutdown();
+    if (error_ready)
+        error_shutdown();
 
     SDL_Quit();
 
