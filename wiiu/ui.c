@@ -1,6 +1,9 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <whb/log.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
 
 #include "ui.h"
 
@@ -13,6 +16,51 @@ static TTF_Font *font_regular = NULL;
 static TTF_Font *font_bold = NULL;
 
 static bool ttf_ready = false;
+
+#define UI_CACHE_SIZE 128
+
+typedef struct
+{
+    char *text;
+    SDL_Color color;
+    bool bold;
+    SDL_Texture *texture;
+    int width;
+    int height;
+    uint64_t last_used;
+} ui_cache_entry_t;
+
+static ui_cache_entry_t text_cache[UI_CACHE_SIZE];
+
+static uint64_t cache_clock = 0;
+static uint64_t cache_hits = 0;
+static uint64_t cache_misses = 0;
+static uint64_t cache_evictions = 0;
+
+static void ui_cache_release(ui_cache_entry_t *entry)
+{
+    if (entry->texture)
+        SDL_DestroyTexture(entry->texture);
+
+    free(entry->text);
+
+    memset(entry, 0, sizeof(*entry));
+}
+
+static void ui_cache_clear(void)
+{
+    for (int i = 0; i < UI_CACHE_SIZE; i++)
+        ui_cache_release(&text_cache[i]);
+}
+
+static bool ui_color_equal(SDL_Color a, SDL_Color b)
+{
+    return a.r == b.r &&
+           a.g == b.g &&
+           a.b == b.b &&
+           a.a == b.a;
+}
+
 
 /* Interface colors */
 
@@ -45,6 +93,11 @@ int wiiu_ui_init(SDL_Renderer *renderer)
         return 0;
 
     ui_renderer = renderer;
+
+    cache_clock = 0;
+    cache_hits = 0;
+    cache_misses = 0;
+    cache_evictions = 0;
 
     if (TTF_Init() != 0)
     {
@@ -116,6 +169,18 @@ failed:
 
 void wiiu_ui_shutdown(void)
 {
+    if (cache_hits || cache_misses)
+    {
+        WHBLogPrintf(
+            "UI cache: hits=%llu misses=%llu evictions=%llu",
+            (unsigned long long)cache_hits,
+            (unsigned long long)cache_misses,
+            (unsigned long long)cache_evictions
+        );
+    }
+
+    ui_cache_clear();
+
     if (font_regular)
     {
         TTF_CloseFont(font_regular);
@@ -152,12 +217,60 @@ int wiiu_ui_text(
     if (!ui_renderer || !font || !text)
         return 0;
 
+    if (!text[0])
+        return 1;
+
+    cache_clock++;
+
+    int free_slot = -1;
+    int oldest_slot = 0;
+
+    for (int i = 0; i < UI_CACHE_SIZE; i++)
+    {
+        ui_cache_entry_t *entry = &text_cache[i];
+
+        if (!entry->texture)
+        {
+            if (free_slot < 0)
+                free_slot = i;
+
+            continue;
+        }
+
+        if (entry->bold == bold &&
+            ui_color_equal(entry->color, color) &&
+            strcmp(entry->text, text) == 0)
+        {
+            cache_hits++;
+
+            entry->last_used = cache_clock;
+
+            SDL_Rect destination =
+            {
+                x, y,
+                entry->width,
+                entry->height
+            };
+
+            return SDL_RenderCopy(
+                ui_renderer,
+                entry->texture,
+                NULL,
+                &destination
+            ) == 0;
+        }
+
+        if (entry->last_used <
+            text_cache[oldest_slot].last_used)
+        {
+            oldest_slot = i;
+        }
+    }
+
+    cache_misses++;
+
     SDL_Surface *surface =
-        TTF_RenderUTF8_Blended(
-            font,
-            text,
-            color
-        );
+        TTF_RenderUTF8_Blended(font, text, color);
 
     if (!surface)
     {
@@ -169,13 +282,8 @@ int wiiu_ui_text(
         return 0;
     }
 
-    SDL_Rect destination =
-    {
-        x,
-        y,
-        surface->w,
-        surface->h
-    };
+    int width = surface->w;
+    int height = surface->h;
 
     SDL_Texture *texture =
         SDL_CreateTextureFromSurface(
@@ -186,25 +294,49 @@ int wiiu_ui_text(
     SDL_FreeSurface(surface);
 
     if (!texture)
-    {
-        WHBLogPrintf(
-            "UI: texture creation failed: %s",
-            SDL_GetError()
-        );
+        return 0;
 
+    char *copy = malloc(strlen(text) + 1);
+
+    if (!copy)
+    {
+        SDL_DestroyTexture(texture);
         return 0;
     }
 
-    int result = SDL_RenderCopy(
+    strcpy(copy, text);
+
+    int slot = free_slot >= 0
+        ? free_slot
+        : oldest_slot;
+
+    ui_cache_entry_t *entry = &text_cache[slot];
+
+    if (entry->texture)
+    {
+        cache_evictions++;
+        ui_cache_release(entry);
+    }
+
+    entry->text = copy;
+    entry->color = color;
+    entry->bold = bold;
+    entry->texture = texture;
+    entry->width = width;
+    entry->height = height;
+    entry->last_used = cache_clock;
+
+    SDL_Rect destination =
+    {
+        x, y, width, height
+    };
+
+    return SDL_RenderCopy(
         ui_renderer,
         texture,
         NULL,
         &destination
-    );
-
-    SDL_DestroyTexture(texture);
-
-    return result == 0;
+    ) == 0;
 }
 
 /* Draw filled rectangle */
