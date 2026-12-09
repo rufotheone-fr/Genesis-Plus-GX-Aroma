@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#include <zlib.h>
 #include <whb/log.h>
 
 #include "shared.h"
@@ -9,6 +10,7 @@
 #include "video.h"
 #include "audio.h"
 #include "timing.h"
+#include "saves.h"
 
 #define VIDEO_WIDTH     720
 #define VIDEO_HEIGHT    576
@@ -21,6 +23,10 @@ static bool core_audio_ready = false;
 static bool platform_audio_ready = false;
 static bool timing_ready = false;
 static bool emulation_ready = false;
+
+/* Identity of the currently loaded ROM */
+static uint32_t rom_crc = 0;
+static uint32_t rom_size = 0;
 
 int wiiu_emulation_start(char *path)
 {
@@ -74,6 +80,28 @@ int wiiu_emulation_start(char *path)
         rominfo.international
     );
 
+    /* Identify ROM before cartridge hardware initialization */
+
+    if (cart.romsize <= 0 || cart.romsize > MAXROMSIZE)
+    {
+        WHBLogPrintf("Emulation: invalid ROM size");
+        return 0;
+    }
+
+    rom_size = (uint32_t)cart.romsize;
+
+    rom_crc = (uint32_t)crc32(
+        crc32(0L, Z_NULL, 0),
+        cart.rom,
+        rom_size
+    );
+
+    WHBLogPrintf(
+        "ROM identity: CRC32=%08lX SIZE=%lu",
+        (unsigned long)rom_crc,
+        (unsigned long)rom_size
+    );
+
     if (audio_init(SOUND_FREQUENCY, 0) != 0)
     {
         WHBLogPrintf("Emulation: core audio init failed");
@@ -84,6 +112,26 @@ int wiiu_emulation_start(char *path)
 
     system_init();
     system_reset();
+
+    /* Initialize and load persistent backup RAM */
+
+    if (!wiiu_saves_init(rom_crc, rom_size))
+    {
+        WHBLogPrintf(
+            "Emulation: SRAM initialization failed"
+        );
+
+        goto failure;
+    }
+
+    if (!wiiu_saves_load())
+    {
+        WHBLogPrintf(
+            "Emulation: SRAM loading failed"
+        );
+
+        goto failure;
+    }
 
     if (!wiiu_audio_init())
     {
@@ -162,6 +210,20 @@ int wiiu_emulation_frame(void)
 
 void wiiu_emulation_shutdown(void)
 {
+    /* Save persistent RAM before releasing resources */
+
+    if (emulation_ready)
+    {
+        if (!wiiu_saves_save())
+        {
+            WHBLogPrintf(
+                "Emulation: WARNING - SRAM save failed"
+            );
+        }
+    }
+
+    wiiu_saves_shutdown();
+
     if (timing_ready)
     {
         wiiu_timing_shutdown();
@@ -181,4 +243,7 @@ void wiiu_emulation_shutdown(void)
     }
 
     emulation_ready = false;
+
+    rom_crc = 0;
+    rom_size = 0;
 }
