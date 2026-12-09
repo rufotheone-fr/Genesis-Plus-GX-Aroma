@@ -220,3 +220,87 @@ void wiiu_controls_shutdown(void)
         input.pad[ports[p]] = 0;
     }
 }
+
+/* Read physical controls for menu navigation */
+
+uint32_t wiiu_controls_menu(void)
+{
+    refresh_controllers();
+
+    uint32_t keys = 0;
+
+    for (int p = 0; p < PLAYER_COUNT; p++)
+    {
+        player_t *player = &players[p];
+
+        SDL_Joystick *joy = player->joystick;
+
+        if (!joy || !SDL_JoystickGetAttached(joy))
+            continue;
+
+        if (SDL_JoystickNumAxes(joy) >= 2)
+        {
+            Sint16 y = SDL_JoystickGetAxis(joy, 1);
+
+            if (y < -STICK_DEADZONE)
+                keys |= MENU_UP;
+
+            if (y > STICK_DEADZONE)
+                keys |= MENU_DOWN;
+        }
+
+        if (player->type == PAD_WIIMOTE)
+        {
+            if (button(joy, 14))
+                keys |= MENU_UP;
+
+            if (button(joy, 12))
+                keys |= MENU_DOWN;
+
+            if (button(joy, 7))
+                keys |= MENU_CONFIRM;
+
+            if (button(joy, 6))
+                keys |= MENU_BACK;
+
+            if (button(joy, 13))
+                keys |= MENU_PAGE_UP;
+
+            if (button(joy, 15))
+                keys |= MENU_PAGE_DOWN;
+        }
+        else
+        {
+            if (button(joy, 13))
+                keys |= MENU_UP;
+
+            if (button(joy, 15))
+                keys |= MENU_DOWN;
+
+            if (button(joy, 0))
+                keys |= MENU_CONFIRM;
+
+            if (button(joy, 1))
+                keys |= MENU_BACK;
+
+            if (player->type == PAD_NUNCHUK)
+            {
+                if (button(joy, 12))
+                    keys |= MENU_PAGE_UP;
+
+                if (button(joy, 14))
+                    keys |= MENU_PAGE_DOWN;
+            }
+            else
+            {
+                if (button(joy, 6))
+                    keys |= MENU_PAGE_UP;
+
+                if (button(joy, 7))
+                    keys |= MENU_PAGE_DOWN;
+            }
+        }
+    }
+
+    return keys;
+}
