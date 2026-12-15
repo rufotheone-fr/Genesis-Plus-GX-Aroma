@@ -1,3 +1,4 @@
+#include "notifications.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
 #include <whb/log.h>
@@ -137,6 +138,7 @@ int wiiu_video_draw(void)
         return 0;
     }
 
+    wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);
 
     return 1;

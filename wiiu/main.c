@@ -1,9 +1,11 @@
+#include "notifications.h"
 #define SDL_MAIN_HANDLED
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "home.h"
 
 #include <whb/log.h>
 #include <whb/log_udp.h>
@@ -17,6 +19,7 @@
 #include "browser.h"
 #include "emulation.h"
 #include "zip_browser.h"
+#include "pause_menu.h"
 #include "fileio.h"
 
 typedef enum
@@ -24,6 +27,7 @@ typedef enum
     APP_BROWSER,
     APP_ZIP_BROWSER,
     APP_EMULATION,
+    APP_PAUSED,
     APP_ERROR
 
 } app_state_t;
@@ -120,6 +124,7 @@ static void draw_error(SDL_Renderer *renderer)
         muted, false
     );
 
+    wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);
 }
 
@@ -156,7 +161,7 @@ int main(int argc, char **argv)
     WHBLogUdpInit();
 
     WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.06 - ZIP selector");
+    WHBLogPrintf("Version 0.08 - Development");
     WHBLogPrintf("RuFo - Native Wii U port");
 
     SDL_SetMainReady();
@@ -203,6 +208,9 @@ int main(int argc, char **argv)
         goto cleanup;
 
     wiiu_controls_init();
+
+    if (!wiiu_home_init())
+        WHBLogPrintf("HOME initialization failed: fallback enabled");
 
     WHBLogPrintf(
         "Application state: BROWSER"
@@ -301,6 +309,21 @@ int main(int argc, char **argv)
                     {
                         state = APP_EMULATION;
 
+                        wiiu_controls_reset_pause();
+                        wiiu_controls_reset_gameplay();
+
+                        if (!wiiu_home_capture())
+                        {
+                            WHBLogPrintf("HOME unavailable: use fallback combo");
+                            wiiu_osd_push(OSD_WARNING,
+                                "Pause: ZL + ZR / PLUS + MINUS");
+                        }
+                        else
+                        {
+                            wiiu_osd_push(OSD_INFO,
+                                "HOME: Pause menu");
+                        }
+
                         WHBLogPrintf(
                             "Application state: EMULATION"
                         );
@@ -370,6 +393,21 @@ int main(int argc, char **argv)
                     {
                         state = APP_EMULATION;
 
+                        wiiu_controls_reset_pause();
+                        wiiu_controls_reset_gameplay();
+
+                        if (!wiiu_home_capture())
+                        {
+                            WHBLogPrintf("HOME unavailable: use fallback combo");
+                            wiiu_osd_push(OSD_WARNING,
+                                "Pause: ZL + ZR / PLUS + MINUS");
+                        }
+                        else
+                        {
+                            wiiu_osd_push(OSD_INFO,
+                                "HOME: Pause menu");
+                        }
+
                         WHBLogPrintf(
                             "Application state: EMULATION"
                         );
@@ -404,6 +442,35 @@ int main(int argc, char **argv)
 
             case APP_EMULATION:
             {
+                int home_request = wiiu_home_take_request();
+                int fallback_request = wiiu_controls_take_pause();
+
+                if (home_request || fallback_request)
+                {
+                    WHBLogPrintf(
+                        "Pause requested: %s",
+                        home_request ? "HOME" : "fallback"
+                    );
+
+                    if (wiiu_emulation_pause())
+                    {
+                        wiiu_pause_menu_open(
+                            renderer,
+                            wiiu_emulation_game_name()
+                        );
+
+                        state = APP_PAUSED;
+
+                        WHBLogPrintf(
+                            "Application state: PAUSED"
+                        );
+
+                        break;
+                    }
+
+                    WHBLogPrintf("Pause refused");
+                }
+
                 if (!wiiu_emulation_frame())
                 {
                     WHBLogPrintf(
@@ -412,6 +479,94 @@ int main(int argc, char **argv)
 
                     goto cleanup;
                 }
+
+                break;
+            }
+
+            /* Paused game */
+
+            case APP_PAUSED:
+            {
+                int home_request = wiiu_home_take_request();
+                int fallback_request = wiiu_controls_take_pause();
+
+                pause_menu_action_t action =
+                    wiiu_pause_menu_update();
+
+                if (home_request || fallback_request)
+                    action = PAUSE_ACTION_RESUME;
+
+                if (action == PAUSE_ACTION_RESTART)
+                {
+                    if (wiiu_emulation_restart())
+                    {
+                        wiiu_pause_menu_set_error(NULL);
+                        action = PAUSE_ACTION_RESUME;
+                    }
+                    else
+                    {
+                        wiiu_pause_menu_set_error(
+                            "Restart refused - SRAM save failed."
+                        );
+                        action = PAUSE_ACTION_NONE;
+                    }
+                }
+
+                if (action == PAUSE_ACTION_RESUME)
+                {
+                    if (SDL_RenderSetLogicalSize(renderer, 640, 480) == 0 &&
+                        wiiu_emulation_resume())
+                    {
+                        wiiu_pause_menu_close();
+                        wiiu_controls_reset_pause();
+                        wiiu_controls_reset_gameplay();
+
+                        state = APP_EMULATION;
+
+                        WHBLogPrintf(
+                            "Application state: EMULATION (resumed)"
+                        );
+
+                        break;
+                    }
+
+                    WHBLogPrintf("Resume refused");
+                    wiiu_pause_menu_set_error(
+                        "Unable to resume game."
+                    );
+                }
+                else if (action == PAUSE_ACTION_BROWSER ||
+                         action == PAUSE_ACTION_EXIT)
+                {
+                    if (wiiu_emulation_stop())
+                    {
+                        wiiu_pause_menu_close();
+                        wiiu_home_release();
+
+                        if (action == PAUSE_ACTION_EXIT)
+                        {
+                            running = false;
+                            break;
+                        }
+
+                        if (SDL_RenderSetLogicalSize(
+                                renderer, UI_WIDTH, UI_HEIGHT) != 0)
+                            goto cleanup;
+
+                        wiiu_browser_reset_input();
+                        state = APP_BROWSER;
+
+                        WHBLogPrintf("Application state: BROWSER");
+                        break;
+                    }
+
+                    wiiu_pause_menu_set_error(
+                        "Exit refused - SRAM save failed."
+                    );
+                }
+
+                if (!wiiu_pause_menu_draw())
+                    goto cleanup;
 
                 break;
             }
@@ -448,20 +603,29 @@ cleanup:
         "Shutting down Genesis Plus GX"
     );
 
+    wiiu_home_shutdown();
+
     wiiu_emulation_shutdown();
     wiiu_controls_shutdown();
 
+    wiiu_pause_menu_close();
     wiiu_zip_browser_close();
     wiiu_browser_shutdown();
 
     wiiu_covers_shutdown();
+    WHBLogPrintf("DEBUG: before wiiu_ui_shutdown();");
     wiiu_ui_shutdown();
+    WHBLogPrintf("DEBUG: after wiiu_ui_shutdown();");
+    WHBLogPrintf("DEBUG: before wiiu_video_shutdown();");
     wiiu_video_shutdown();
+    WHBLogPrintf("DEBUG: after wiiu_video_shutdown();");
 
     if (error_ready)
         error_shutdown();
 
+    WHBLogPrintf("DEBUG: before SDL_Quit();");
     SDL_Quit();
+    WHBLogPrintf("DEBUG: after SDL_Quit();");
 
     WHBLogPrintf("Shutdown complete");
 

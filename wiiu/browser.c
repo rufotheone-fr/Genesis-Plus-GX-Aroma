@@ -1,3 +1,4 @@
+#include "notifications.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <string.h>
@@ -923,6 +924,7 @@ int wiiu_browser_draw(void)
         muted, false
     );
 
+    wiiu_osd_draw(browser_renderer);
     SDL_RenderPresent(browser_renderer);
 
     return 1;

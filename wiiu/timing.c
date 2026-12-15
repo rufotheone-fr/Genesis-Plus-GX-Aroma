@@ -7,6 +7,8 @@
 static Uint64 counter_frequency;
 static Uint64 start_counter;
 static Uint64 report_counter;
+static Uint64 pause_counter;
+static int timing_paused;
 
 static unsigned int total_frames;
 static unsigned int report_frames;
@@ -30,6 +32,8 @@ void wiiu_timing_init(void)
     report_counter = start_counter;
 
     next_frame = 0.0;
+    pause_counter = 0;
+    timing_paused = 0;
 
     total_frames = 0;
     report_frames = 0;
@@ -50,6 +54,9 @@ void wiiu_timing_init(void)
 
 int wiiu_timing_should_emulate(void)
 {
+    if (timing_paused || !counter_frequency)
+        return 0;
+
     double now =
         (double)(SDL_GetPerformanceCounter() -
                  start_counter);
@@ -104,14 +111,43 @@ void wiiu_timing_frame(void)
     }
 }
 
+void wiiu_timing_pause(void)
+{
+    if (!counter_frequency || timing_paused)
+        return;
+
+    pause_counter = SDL_GetPerformanceCounter();
+    timing_paused = 1;
+}
+
+void wiiu_timing_resume(void)
+{
+    if (!counter_frequency || !timing_paused)
+        return;
+
+    Uint64 now = SDL_GetPerformanceCounter();
+    Uint64 paused_ticks = now - pause_counter;
+
+    start_counter += paused_ticks;
+    report_counter += paused_ticks;
+
+    next_frame = (double)(now - start_counter);
+
+    pause_counter = 0;
+    timing_paused = 0;
+}
+
 void wiiu_timing_shutdown(void)
 {
     if (!counter_frequency)
         return;
 
+    Uint64 end_counter = timing_paused
+        ? pause_counter
+        : SDL_GetPerformanceCounter();
+
     double elapsed =
-        (double)(SDL_GetPerformanceCounter() -
-                 start_counter) /
+        (double)(end_counter - start_counter) /
         counter_frequency;
 
     if (elapsed > 0.0)
@@ -129,4 +165,6 @@ void wiiu_timing_shutdown(void)
     }
 
     counter_frequency = 0;
+    pause_counter = 0;
+    timing_paused = 0;
 }

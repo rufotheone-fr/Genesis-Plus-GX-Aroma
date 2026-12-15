@@ -23,6 +23,7 @@ static bool core_audio_ready = false;
 static bool platform_audio_ready = false;
 static bool timing_ready = false;
 static bool emulation_ready = false;
+static bool emulation_paused = false;
 
 /* Identity of the currently loaded ROM */
 static uint32_t rom_crc = 0;
@@ -157,6 +158,7 @@ int wiiu_emulation_start(char *path)
 
     timing_ready = true;
     emulation_ready = true;
+    emulation_paused = false;
 
     WHBLogPrintf("Emulation: started");
 
@@ -192,7 +194,7 @@ int wiiu_emulation_start_zip(
 
 int wiiu_emulation_frame(void)
 {
-    if (!emulation_ready)
+    if (!emulation_ready || emulation_paused)
         return 0;
 
     if (wiiu_timing_should_emulate())
@@ -208,20 +210,83 @@ int wiiu_emulation_frame(void)
     return wiiu_video_draw();
 }
 
-void wiiu_emulation_shutdown(void)
+const char *wiiu_emulation_game_name(void)
 {
-    /* Save persistent RAM before releasing resources */
+    return rominfo.international;
+}
 
-    if (emulation_ready)
+int wiiu_emulation_pause(void)
+{
+    if (!emulation_ready)
+        return 0;
+
+    if (emulation_paused)
+        return 1;
+
+    wiiu_audio_pause();
+    wiiu_timing_pause();
+
+    emulation_paused = true;
+
+    WHBLogPrintf("Emulation: paused");
+
+    return 1;
+}
+
+int wiiu_emulation_resume(void)
+{
+    if (!emulation_ready)
+        return 0;
+
+    if (!emulation_paused)
+        return 1;
+
+    wiiu_audio_resume();
+    wiiu_timing_resume();
+
+    emulation_paused = false;
+
+    WHBLogPrintf("Emulation: resumed");
+
+    return 1;
+}
+
+int wiiu_emulation_restart(void)
+{
+    if (!emulation_ready)
+        return 0;
+
+    if (!wiiu_saves_save())
     {
-        if (!wiiu_saves_save())
-        {
-            WHBLogPrintf(
-                "Emulation: WARNING - SRAM save failed"
-            );
-        }
+        WHBLogPrintf(
+            "Emulation: restart refused - SRAM save failed"
+        );
+
+        return 0;
     }
 
+    wiiu_audio_pause();
+
+    system_reset();
+
+    bitmap.viewport.changed = 3;
+
+    wiiu_timing_shutdown();
+    wiiu_timing_init();
+
+    if (emulation_paused)
+        wiiu_timing_pause();
+    else
+        wiiu_audio_resume();
+
+    WHBLogPrintf("Emulation: restarted");
+
+    return 1;
+}
+
+
+static void release_session(void)
+{
     wiiu_saves_shutdown();
 
     if (timing_ready)
@@ -243,7 +308,44 @@ void wiiu_emulation_shutdown(void)
     }
 
     emulation_ready = false;
+    emulation_paused = false;
 
     rom_crc = 0;
     rom_size = 0;
+}
+
+
+/* Stop a game without losing unsaved SRAM on failure */
+
+int wiiu_emulation_stop(void)
+{
+    if (emulation_ready && !wiiu_saves_save())
+    {
+        WHBLogPrintf(
+            "Emulation: stop refused - SRAM save failed"
+        );
+
+        return 0;
+    }
+
+    release_session();
+
+    WHBLogPrintf("Emulation: stopped");
+
+    return 1;
+}
+
+
+/* Final application cleanup */
+
+void wiiu_emulation_shutdown(void)
+{
+    if (emulation_ready && !wiiu_saves_save())
+    {
+        WHBLogPrintf(
+            "Emulation: WARNING - SRAM save failed"
+        );
+    }
+
+    release_session();
 }

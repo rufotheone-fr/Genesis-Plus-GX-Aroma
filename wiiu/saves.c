@@ -1,3 +1,4 @@
+#include "notifications.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -192,6 +193,7 @@ int wiiu_saves_load(void)
             "SRAM: loaded, CRC=%08lX",
             (unsigned long)saved_crc
         );
+        wiiu_osd_push(OSD_SUCCESS, "SRAM loaded");
 
         return 1;
     }
@@ -228,6 +230,7 @@ int wiiu_saves_load(void)
         WHBLogPrintf(
             "SRAM: primary reconstructed successfully"
         );
+        wiiu_osd_push(OSD_SUCCESS, "SRAM backup restored");
 
         return 1;
     }
@@ -244,6 +247,7 @@ int wiiu_saves_load(void)
     WHBLogPrintf(
         "SRAM: existing save could not be loaded"
     );
+    wiiu_osd_push(OSD_ERROR, "SRAM load failed");
 
     return 0;
 }
@@ -273,6 +277,7 @@ int wiiu_saves_save(void)
         WHBLogPrintf(
             "SRAM: temporary file open failed"
         );
+        wiiu_osd_push(OSD_ERROR, "SRAM save failed");
 
         return 0;
     }
@@ -439,6 +444,7 @@ int wiiu_saves_save(void)
         SRAM_SIZE,
         (unsigned long)crc
     );
+    wiiu_osd_push(OSD_SUCCESS, "SRAM saved");
 
     return 1;
 
@@ -449,6 +455,7 @@ failure:
     WHBLogPrintf(
         "SRAM: save failed"
     );
+    wiiu_osd_push(OSD_ERROR, "SRAM save failed");
 
     return 0;
 }

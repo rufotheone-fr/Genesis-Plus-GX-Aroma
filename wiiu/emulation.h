@@ -11,7 +11,12 @@ int wiiu_emulation_start_zip(
     const zip_entry_t *entry
 );
 
+const char *wiiu_emulation_game_name(void);
 int wiiu_emulation_frame(void);
+int wiiu_emulation_pause(void);
+int wiiu_emulation_resume(void);
+int wiiu_emulation_restart(void);
+int wiiu_emulation_stop(void);
 void wiiu_emulation_shutdown(void);
 
 #endif

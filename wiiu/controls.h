@@ -11,6 +11,9 @@
 #define MENU_PAGE_DOWN 0x0020
 
 uint32_t wiiu_controls_menu(void);
+void wiiu_controls_reset_pause(void);
+void wiiu_controls_reset_gameplay(void);
+int wiiu_controls_take_pause(void);
 
 int wiiu_controls_init(void);
 void wiiu_controls_shutdown(void);

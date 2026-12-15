@@ -207,6 +207,29 @@ int wiiu_audio_update(void)
     return 1;
 }
 
+void wiiu_audio_pause(void)
+{
+    if (!device)
+        return;
+
+    SDL_PauseAudioDevice(device, 1);
+    SDL_ClearQueuedAudio(device);
+}
+
+void wiiu_audio_resume(void)
+{
+    if (!device)
+        return;
+
+    SDL_ClearQueuedAudio(device);
+
+    report_time = SDL_GetTicks64();
+    queue_min = UINT32_MAX;
+    queue_max = 0;
+
+    SDL_PauseAudioDevice(device, 0);
+}
+
 void wiiu_audio_shutdown(void)
 {
     if (device)
