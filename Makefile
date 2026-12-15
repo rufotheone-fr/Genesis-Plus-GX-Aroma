@@ -188,4 +188,4 @@ endif
 .PHONY: deploy
 deploy:
 	$(MAKE)
-	WIILOAD=tcp:192.168.1.166 $(DEVKITPRO)/tools/bin/wiiload.exe $(TARGET).wuhb
+	WIILOAD="$(WIILOAD)" $(DEVKITPRO)/tools/bin/wiiload.exe $(TARGET).wuhb
