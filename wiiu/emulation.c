@@ -66,7 +66,14 @@ int wiiu_emulation_start(char *path)
         return 0;
     }
 
-    if (system_hw != SYSTEM_MD)
+    if (system_hw != SYSTEM_MD &&
+        system_hw != SYSTEM_SMS &&
+        system_hw != SYSTEM_SMS2 &&
+        system_hw != SYSTEM_GG &&
+        system_hw != SYSTEM_SG &&
+        system_hw != SYSTEM_SGII &&
+        system_hw != SYSTEM_SGII_RAM_EXT &&
+        system_hw != SYSTEM_MARKIII)
     {
         WHBLogPrintf(
             "Emulation: hardware not yet enabled: 0x%02X",
@@ -199,7 +206,10 @@ int wiiu_emulation_frame(void)
 
     if (wiiu_timing_should_emulate())
     {
-        system_frame_gen(0);
+        if (system_hw == SYSTEM_MD)
+            system_frame_gen(0);
+        else
+            system_frame_sms(0);
 
         wiiu_timing_frame();
 

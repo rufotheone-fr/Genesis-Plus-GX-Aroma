@@ -63,10 +63,10 @@ int wiiu_video_init(void)
 
 int wiiu_video_draw(void)
 {
-    int src_x = bitmap.viewport.x;
-    int src_y = bitmap.viewport.y;
-    int src_w = bitmap.viewport.w;
-    int src_h = bitmap.viewport.h;
+    int src_x = 0;
+    int src_y = 0;
+    int src_w = bitmap.viewport.w + 2 * bitmap.viewport.x;
+    int src_h = bitmap.viewport.h + 2 * bitmap.viewport.y;
 
     if (!bitmap.data ||
         src_w <= 0 || src_h <= 0 ||
@@ -124,6 +124,12 @@ int wiiu_video_draw(void)
     }
 
     SDL_Rect destination = {0, 0, 640, 480};
+
+    if ((system_hw == SYSTEM_GG) && !config.gg_extra)
+    {
+        destination.w = (480 * 160) / 144;
+        destination.x = (640 - destination.w) / 2;
+    }
 
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);

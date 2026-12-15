@@ -14,7 +14,7 @@
 #include "saves.h"
 
 #define SAVES_ROOT STORAGE_ROOT "genplusgx/saves"
-#define SAVES_MD   SAVES_ROOT "/Mega Drive"
+
 #define SRAM_SIZE  0x10000
 
 static bool saves_ready = false;
@@ -107,10 +107,38 @@ int wiiu_saves_init(
     if (!rom_size)
         return 0;
 
+    const char *directory;
+
+    switch (system_hw)
+    {
+        case SYSTEM_MD:
+            directory = SAVES_ROOT "/Mega Drive";
+            break;
+
+        case SYSTEM_SMS:
+        case SYSTEM_SMS2:
+        case SYSTEM_MARKIII:
+            directory = SAVES_ROOT "/Master System";
+            break;
+
+        case SYSTEM_GG:
+            directory = SAVES_ROOT "/Game Gear";
+            break;
+
+        case SYSTEM_SG:
+        case SYSTEM_SGII:
+        case SYSTEM_SGII_RAM_EXT:
+            directory = SAVES_ROOT "/SG-1000";
+            break;
+
+        default:
+            return 0;
+    }
+
     if (!ensure_directory(
             STORAGE_ROOT "genplusgx") ||
         !ensure_directory(SAVES_ROOT) ||
-        !ensure_directory(SAVES_MD))
+        !ensure_directory(directory))
     {
         WHBLogPrintf(
             "SRAM: directory creation failed"
@@ -122,7 +150,8 @@ int wiiu_saves_init(
     int n = snprintf(
         save_path,
         sizeof(save_path),
-        SAVES_MD "/%08lX-%lu.srm",
+        "%s/%08lX-%lu.srm",
+        directory,
         (unsigned long)rom_crc,
         (unsigned long)rom_size
     );
