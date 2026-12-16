@@ -13,9 +13,9 @@ TOPDIR ?= $(CURDIR)
 # APP_SHORTNAME sets the short name of the application
 # APP_AUTHOR sets the author of the application
 #-------------------------------------------------------------------------------
-#APP_NAME	:= Application Name
-#APP_SHORTNAME	:= App Name
-#APP_AUTHOR	:= Built with devkitPPC & wut
+APP_NAME := Genesis Plus GX - Aroma Edition
+APP_SHORTNAME := Genesis Plus GX
+APP_AUTHOR := RuFo_ThE_oNe
 
 include $(DEVKITPRO)/wut/share/wut_rules
 

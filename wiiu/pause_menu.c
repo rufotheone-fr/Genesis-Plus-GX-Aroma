@@ -1,5 +1,8 @@
+#include "video.h"
+#include "menu_overlay.h"
 #include "notifications.h"
 #include "pause_menu.h"
+#include "video_settings.h"
 #include "ui.h"
 #include "controls.h"
 
@@ -7,14 +10,15 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define PAUSE_ITEMS 4
-#define PAUSE_ROW_HEIGHT 48
+#define PAUSE_ITEMS 5
+#define PAUSE_ROW_HEIGHT 42
 
 static SDL_Renderer *renderer = NULL;
 static char game_name[512];
 static char error_message[256];
 
 static int selected = 0;
+static bool video_open = false;
 static bool confirm_restart = false;
 static int confirm_selected = 0;
 static uint32_t previous_keys = 0;
@@ -24,7 +28,8 @@ static const char *const items[PAUSE_ITEMS] =
 {
     "Resume game",
     "Restart game",
-    "Return to ROM browser",
+    "Video settings",
+    "ROM browser",
     "Exit emulator"
 };
 
@@ -32,6 +37,7 @@ static const pause_menu_action_t actions[PAUSE_ITEMS] =
 {
     PAUSE_ACTION_RESUME,
     PAUSE_ACTION_RESTART,
+    PAUSE_ACTION_VIDEO,
     PAUSE_ACTION_BROWSER,
     PAUSE_ACTION_EXIT
 };
@@ -49,6 +55,7 @@ void wiiu_pause_menu_open(
     const char *name)
 {
     renderer = target;
+    video_open = false;
     confirm_restart = false;
     confirm_selected = 0;
     error_message[0] = 0;
@@ -74,6 +81,7 @@ void wiiu_pause_menu_set_error(const char *message)
 void wiiu_pause_menu_close(void)
 {
     renderer = NULL;
+    video_open = false;
     game_name[0] = '\0';
     selected = 0;
     previous_keys = 0;
@@ -84,6 +92,16 @@ pause_menu_action_t wiiu_pause_menu_update(void)
 {
     if (!renderer)
         return PAUSE_ACTION_NONE;
+
+    if (video_open)
+    {
+        if (wiiu_video_settings_update())
+        {
+            video_open = false;
+            wait_release = true;
+        }
+        return PAUSE_ACTION_NONE;
+    }
 
     uint32_t keys = wiiu_controls_menu();
 
@@ -143,6 +161,13 @@ pause_menu_action_t wiiu_pause_menu_update(void)
             return PAUSE_ACTION_NONE;
         }
 
+        if (actions[selected] == PAUSE_ACTION_VIDEO)
+        {
+            video_open = true;
+            wiiu_video_settings_open(renderer);
+            return PAUSE_ACTION_NONE;
+        }
+
         return actions[selected];
     }
 
@@ -151,6 +176,9 @@ pause_menu_action_t wiiu_pause_menu_update(void)
 
 int wiiu_pause_menu_draw(void)
 {
+    if (video_open)
+        return wiiu_video_settings_draw();
+
     if (!renderer)
         return 0;
 
@@ -167,6 +195,12 @@ int wiiu_pause_menu_draw(void)
     );
 
     SDL_RenderClear(renderer);
+
+    if (!confirm_restart)
+    {
+        wiiu_video_draw_preview();
+        wiiu_menu_overlay_draw(renderer, 12, 12, 400, 456);
+    }
 
     if (confirm_restart)
     {
@@ -198,9 +232,9 @@ int wiiu_pause_menu_draw(void)
             if (active)
                 wiiu_ui_rect(227, y, 4, 48, accent);
 
-            wiiu_ui_text(
+            wiiu_ui_text_centered(
                 i == 0 ? "Cancel" : "Restart game",
-                252, y + 12,
+                252, y, 48,
                 active ? accent : text, active);
         }
 
@@ -217,45 +251,46 @@ int wiiu_pause_menu_draw(void)
 
     wiiu_ui_text(
         "PAUSED",
-        (UI_WIDTH - wiiu_ui_text_width("PAUSED", true)) / 2,
+        212 - wiiu_ui_text_width("PAUSED", true) / 2,
         30, accent, true
     );
 
     int name_width = wiiu_ui_text_width(game_name, false);
 
-    if (name_width > 754)
-        name_width = 754;
+    if (name_width > 368)
+        name_width = 368;
 
     wiiu_ui_text_fit(
         game_name,
-        (UI_WIDTH - name_width) / 2,
-        80, 754, muted, false
+        212 - name_width / 2,
+        80, 368, muted, false
     );
 
-    wiiu_ui_rect(50, 120, 754, 2, border);
+    wiiu_ui_rect(28, 120, 368, 2, border);
 
     for (int i = 0; i < PAUSE_ITEMS; i++)
     {
-        int y = 145 + i * (PAUSE_ROW_HEIGHT + 8);
+        int y = 135 + i * (PAUSE_ROW_HEIGHT + 8);
         bool active = i == selected;
 
         wiiu_ui_rect(
-            150, y, 554, PAUSE_ROW_HEIGHT,
+            24, y, 376, PAUSE_ROW_HEIGHT,
             active ? selection : panel
         );
 
         if (active)
-            wiiu_ui_rect(150, y, 4, PAUSE_ROW_HEIGHT, accent);
+            wiiu_ui_rect(24, y, 4, PAUSE_ROW_HEIGHT, accent);
 
-        wiiu_ui_text(
+        wiiu_ui_text_centered(
             items[i],
-            175, y + 12,
+            212 - wiiu_ui_text_width(items[i], active) / 2,
+            y, PAUSE_ROW_HEIGHT,
             active ? accent : text,
             active
         );
     }
 
-    wiiu_ui_rect(50, 407, 754, 2, border);
+    wiiu_ui_rect(28, 407, 368, 2, border);
 
     if (error_message[0])
     {
@@ -263,7 +298,7 @@ int wiiu_pause_menu_draw(void)
 
         wiiu_ui_text_fit(
             error_message,
-            50, 416, 754, warning, false
+            28, 416, 368, warning, false
         );
 
         wiiu_osd_draw(renderer);
@@ -272,11 +307,11 @@ int wiiu_pause_menu_draw(void)
     }
 
     const char *help =
-        "Up / Down: Navigate    A: Select    B: Resume";
+        "A: Select    B: Resume";
 
     wiiu_ui_text(
         help,
-        (UI_WIDTH - wiiu_ui_text_width(help, false)) / 2,
+        212 - wiiu_ui_text_width(help, false) / 2,
         430, muted, false
     );
 

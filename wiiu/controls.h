@@ -9,6 +9,9 @@
 #define MENU_BACK      0x0008
 #define MENU_PAGE_UP   0x0010
 #define MENU_PAGE_DOWN 0x0020
+#define MENU_LEFT      0x0040
+#define MENU_RIGHT     0x0080
+#define MENU_PREVIEW   0x0100
 
 uint32_t wiiu_controls_menu(void);
 void wiiu_controls_reset_pause(void);

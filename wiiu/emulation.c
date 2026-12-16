@@ -12,8 +12,9 @@
 #include "timing.h"
 #include "saves.h"
 #include "bram.h"
+#include "video_profiles.h"
 
-#define VIDEO_WIDTH     720
+#define VIDEO_WIDTH     1024
 #define VIDEO_HEIGHT    576
 #define SOUND_FREQUENCY 48000
 
@@ -25,6 +26,7 @@ static bool platform_audio_ready = false;
 static bool timing_ready = false;
 static bool emulation_ready = false;
 static bool emulation_paused = false;
+static bool video_invalidated = true;
 
 /* Identity of the currently loaded ROM */
 static uint32_t rom_crc = 0;
@@ -55,6 +57,7 @@ int wiiu_emulation_start(char *path)
 
     memset(&bitmap, 0, sizeof(t_bitmap));
     memset(framebuffer, 0, sizeof(framebuffer));
+    video_invalidated = true;
 
     bitmap.width = VIDEO_WIDTH;
     bitmap.height = VIDEO_HEIGHT;
@@ -164,7 +167,7 @@ int wiiu_emulation_start(char *path)
 
     if (SDL_RenderSetLogicalSize(
             wiiu_video_get_renderer(),
-            640, 480) != 0)
+            854, 480) != 0)
     {
         WHBLogPrintf(
             "Emulation: logical size error: %s",
@@ -174,6 +177,7 @@ int wiiu_emulation_start(char *path)
         goto failure;
     }
 
+    wiiu_video_profile_load();
     wiiu_timing_init();
 
     timing_ready = true;
@@ -212,6 +216,12 @@ int wiiu_emulation_start_zip(
     return result;
 }
 
+void wiiu_emulation_invalidate_video(void)
+{
+    memset(framebuffer, 0, sizeof(framebuffer));
+    video_invalidated = true;
+}
+
 int wiiu_emulation_frame(void)
 {
     if (!emulation_ready || emulation_paused)
@@ -226,11 +236,15 @@ int wiiu_emulation_frame(void)
         else
             system_frame_sms(0);
 
+        video_invalidated = false;
         wiiu_timing_frame();
 
         if (!wiiu_audio_update())
             return 0;
     }
+
+    if (video_invalidated)
+        return 1;
 
     return wiiu_video_draw();
 }
@@ -266,6 +280,7 @@ int wiiu_emulation_resume(void)
     if (!emulation_paused)
         return 1;
 
+    wiiu_video_profile_save();
     wiiu_audio_resume();
     wiiu_timing_resume();
 
@@ -312,6 +327,10 @@ int wiiu_emulation_restart(void)
 
 static void release_session(void)
 {
+    if (emulation_ready)
+        wiiu_video_profile_save();
+    wiiu_video_profile_close();
+
     wiiu_bram_shutdown();
     wiiu_saves_shutdown();
 

@@ -1,3 +1,4 @@
+#include "version.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <whb/log.h>
@@ -618,7 +619,7 @@ int wiiu_ui_test(void)
         return 0;
 
     if (!wiiu_ui_text(
-        "AROMA EDITION - RuFo - v0.06",
+        APP_BUILD_LABEL,
         32, 70, color_muted, false))
         return 0;
 
@@ -660,4 +661,26 @@ int wiiu_ui_test(void)
     SDL_RenderPresent(ui_renderer);
 
     return 1;
+}
+
+int wiiu_ui_text_centered(
+    const char *text,
+    int x, int y, int height,
+    SDL_Color color,
+    bool bold)
+{
+    TTF_Font *font = bold ? font_bold : font_regular;
+    int text_height = 0;
+
+    if (!font || !text)
+        return 0;
+
+    if (!text[0])
+        return 1;
+
+    if (TTF_SizeUTF8(font, text, NULL, &text_height) != 0)
+        return 0;
+
+    return wiiu_ui_text(text, x,
+        y + (height - text_height) / 2, color, bold);
 }

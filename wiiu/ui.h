@@ -20,6 +20,13 @@ int wiiu_ui_text(
 );
 
 
+int wiiu_ui_text_centered(
+    const char *text,
+    int x, int y, int height,
+    SDL_Color color,
+    bool bold
+);
+
 int wiiu_ui_text_width(
     const char *text,
     bool bold

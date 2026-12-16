@@ -304,9 +304,20 @@ uint32_t wiiu_controls_menu(void)
         if (!joy || !SDL_JoystickGetAttached(joy))
             continue;
 
+        if (button(joy, 10))
+            keys |= MENU_PREVIEW;
+
         if (SDL_JoystickNumAxes(joy) >= 2)
         {
             Sint16 y = SDL_JoystickGetAxis(joy, 1);
+
+            Sint16 x = SDL_JoystickGetAxis(joy, 0);
+
+            if (x < -STICK_DEADZONE)
+                keys |= MENU_LEFT;
+
+            if (x > STICK_DEADZONE)
+                keys |= MENU_RIGHT;
 
             if (y < -STICK_DEADZONE)
                 keys |= MENU_UP;
@@ -330,13 +341,19 @@ uint32_t wiiu_controls_menu(void)
                 keys |= MENU_BACK;
 
             if (button(joy, 13))
-                keys |= MENU_PAGE_UP;
+                keys |= MENU_PAGE_UP | MENU_LEFT;
 
             if (button(joy, 15))
-                keys |= MENU_PAGE_DOWN;
+                keys |= MENU_PAGE_DOWN | MENU_RIGHT;
         }
         else
         {
+            if (button(joy, 12))
+                keys |= MENU_LEFT;
+
+            if (button(joy, 14))
+                keys |= MENU_RIGHT;
+
             if (button(joy, 13))
                 keys |= MENU_UP;
 

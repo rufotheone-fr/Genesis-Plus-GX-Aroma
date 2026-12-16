@@ -1,3 +1,4 @@
+#include "version.h"
 #include "notifications.h"
 #define SDL_MAIN_HANDLED
 
@@ -160,9 +161,9 @@ int main(int argc, char **argv)
 
     WHBLogUdpInit();
 
-    WHBLogPrintf("Genesis Plus GX Aroma");
-    WHBLogPrintf("Version 0.08 - Development");
-    WHBLogPrintf("RuFo - Native Wii U port");
+    WHBLogPrintf(APP_DISPLAY_NAME);
+    WHBLogPrintf("Version " APP_VERSION " - " APP_STATUS);
+    WHBLogPrintf("RuFo_ThE_oNe - Native Wii U port");
 
     SDL_SetMainReady();
 
@@ -514,7 +515,7 @@ int main(int argc, char **argv)
 
                 if (action == PAUSE_ACTION_RESUME)
                 {
-                    if (SDL_RenderSetLogicalSize(renderer, 640, 480) == 0 &&
+                    if (SDL_RenderSetLogicalSize(renderer, 854, 480) == 0 &&
                         wiiu_emulation_resume())
                     {
                         wiiu_pause_menu_close();

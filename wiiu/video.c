@@ -1,3 +1,6 @@
+#include "curvature.h"
+#include "bezels.h"
+#include "version.h"
 #include "notifications.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
@@ -5,6 +8,8 @@
 
 #include "shared.h"
 #include "video.h"
+#include "ntsc_filters.h"
+#include "video_effects.h"
 
 static SDL_Window *window = NULL;
 static SDL_Renderer *renderer = NULL;
@@ -12,13 +17,16 @@ static SDL_Texture *texture = NULL;
 
 static int texture_width = 0;
 static int texture_height = 0;
+static int native_width = 0;
+static int native_height = 0;
+static int frame_valid = 0;
 
 int wiiu_video_init(void)
 {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
 
     window = SDL_CreateWindow(
-        "Genesis Plus GX Aroma",
+        APP_DISPLAY_NAME,
         SDL_WINDOWPOS_UNDEFINED,
         SDL_WINDOWPOS_UNDEFINED,
         854,
@@ -52,7 +60,7 @@ int wiiu_video_init(void)
         WHBLogPrintf("Renderer: %s", info.name);
     }
 
-    if (SDL_RenderSetLogicalSize(renderer, 640, 480) != 0)
+    if (SDL_RenderSetLogicalSize(renderer, 854, 480) != 0)
     {
         WHBLogPrintf("Logical size error: %s", SDL_GetError());
         return 0;
@@ -61,11 +69,12 @@ int wiiu_video_init(void)
     return 1;
 }
 
-int wiiu_video_draw(void)
+static int video_draw_frame(void)
 {
     int src_x = 0;
     int src_y = 0;
-    int src_w = bitmap.viewport.w + 2 * bitmap.viewport.x;
+    int src_w = wiiu_ntsc_width(
+        bitmap.viewport.w + 2 * bitmap.viewport.x);
     int src_h = bitmap.viewport.h + 2 * bitmap.viewport.y;
 
     if (!bitmap.data ||
@@ -76,6 +85,8 @@ int wiiu_video_draw(void)
     {
         return 1;
     }
+
+    frame_valid = 0;
 
     /* Recreate texture when game resolution changes */
     if (!texture ||
@@ -123,35 +134,117 @@ int wiiu_video_draw(void)
         return 0;
     }
 
-    SDL_Rect destination = {0, 0, 640, 480};
+    native_width = bitmap.viewport.w + 2 * bitmap.viewport.x;
+    native_height = src_h;
+    frame_valid = 1;
+    return 1;
+}
 
-    if ((system_hw == SYSTEM_GG) && !config.gg_extra)
+static int video_draw_scene(void)
+{
+    if (!texture || !frame_valid) return 0;
+
+    int rw = 4, rh = 3;
+
+    if (video_effects.aspect == ASPECT_PIXEL)
     {
-        destination.w = (480 * 160) / 144;
-        destination.x = (640 - destination.w) / 2;
+        rw = native_width;
+        rh = native_height;
     }
+    else if (video_effects.aspect == ASPECT_16_9)
+    {
+        rw = 16;
+        rh = 9;
+    }
+    else if (video_effects.aspect == ASPECT_AUTO &&
+             system_hw == SYSTEM_GG && !config.gg_extra)
+    {
+        rw = 10;
+        rh = 9;
+    }
+
+    int margin = video_effects.bezel == BEZEL_NONE
+        ? 0 : 30;
+    int max_w = 854 - 2 * margin;
+    int h = 480 - 2 * margin;
+    if (h * rw / rh > max_w)
+        h = max_w * rh / rw;
+
+    if (video_effects.integer_scaling)
+    {
+        int factor = h / native_height;
+        if (factor >= 1)
+            h = factor * native_height;
+    }
+
+    int w = h * rw / rh;
+    SDL_Rect destination = {
+        (854 - w) / 2, (480 - h) / 2, w, h
+    };
 
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
 
-    if (SDL_RenderCopy(
-            renderer,
-            texture,
-            NULL,
-            &destination) != 0)
+    if (!wiiu_bezels_draw(renderer, &destination))
+    {
+        video_effects.bezel = BEZEL_NONE;
+        wiiu_bezels_shutdown();
+        wiiu_osd_push(OSD_ERROR, "Bezel disabled");
+    }
+
+    SDL_ScaleMode scale = video_effects.linear
+        ? SDL_ScaleModeLinear : SDL_ScaleModeNearest;
+    SDL_ScaleMode current_scale;
+
+    if (SDL_GetTextureScaleMode(texture, &current_scale) != 0)
+        return 0;
+
+    if (current_scale != scale &&
+        SDL_SetTextureScaleMode(texture, scale) != 0)
+        return 0;
+
+    if (wiiu_curvature_draw(renderer, texture, &destination) != 0)
     {
         WHBLogPrintf("Render error: %s", SDL_GetError());
         return 0;
     }
 
-    wiiu_osd_draw(renderer);
-    SDL_RenderPresent(renderer);
+    if (!wiiu_video_effects_draw(renderer, &destination,
+            native_width, native_height))
+    {
+        WHBLogPrintf("Video effects error: %s", SDL_GetError());
+        video_effects.scanlines = 0;
+        video_effects.mask = MASK_NONE;
+        wiiu_video_effects_shutdown();
+        wiiu_osd_push(OSD_ERROR, "Video effects disabled");
+    }
+
+
 
     return 1;
 }
 
+int wiiu_video_draw(void)
+{
+    if (!video_draw_frame()) return 0;
+    if (!video_draw_scene()) return 0;
+
+    wiiu_osd_draw(renderer);
+    SDL_RenderPresent(renderer);
+    return 1;
+}
+
+int wiiu_video_draw_preview(void)
+{
+    return video_draw_scene();
+}
+
 void wiiu_video_shutdown(void)
 {
+    wiiu_bezels_shutdown();
+    wiiu_video_effects_shutdown();
+    wiiu_ntsc_shutdown();
+
     if (texture)
     {
         SDL_DestroyTexture(texture);
@@ -172,6 +265,7 @@ void wiiu_video_shutdown(void)
 
     texture_width = 0;
     texture_height = 0;
+    frame_valid = 0;
 }
 
 SDL_Renderer *wiiu_video_get_renderer(void)

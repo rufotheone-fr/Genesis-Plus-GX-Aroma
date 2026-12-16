@@ -1,3 +1,4 @@
+#include "version.h"
 #include "notifications.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -612,7 +613,7 @@ int wiiu_browser_draw(void)
     );
 
     wiiu_ui_text(
-        "AROMA EDITION - RuFo - v0.06",
+        APP_BUILD_LABEL,
         24, 52,
         muted, false
     );

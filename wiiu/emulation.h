@@ -13,6 +13,7 @@ int wiiu_emulation_start_zip(
 
 const char *wiiu_emulation_game_name(void);
 int wiiu_emulation_frame(void);
+void wiiu_emulation_invalidate_video(void);
 int wiiu_emulation_pause(void);
 int wiiu_emulation_resume(void);
 int wiiu_emulation_restart(void);

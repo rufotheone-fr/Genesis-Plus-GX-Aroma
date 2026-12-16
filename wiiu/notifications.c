@@ -138,22 +138,22 @@ void wiiu_osd_draw(SDL_Renderer *renderer)
         int max_w = width - OSD_MARGIN * 2;
         if (w > max_w) w = max_w;
 
-        int y = height - OSD_MARGIN -
-            (count - i) * (OSD_HEIGHT + 5);
+        int x = width - OSD_MARGIN - w;
+        int y = OSD_MARGIN + i * (OSD_HEIGHT + 5);
 
-        SDL_Rect rect = {OSD_MARGIN, y, w, OSD_HEIGHT};
+        SDL_Rect rect = {x, y, w, OSD_HEIGHT};
 
         SDL_SetRenderDrawColor(renderer, 8, 12, 17, 220);
         SDL_RenderFillRect(renderer, &rect);
 
-        SDL_Rect bar = {OSD_MARGIN, y, 4, OSD_HEIGHT};
+        SDL_Rect bar = {x, y, 4, OSD_HEIGHT};
 
         SDL_SetRenderDrawColor(renderer,
             color.r, color.g, color.b, color.a);
         SDL_RenderFillRect(renderer, &bar);
 
         wiiu_ui_text_fit(entry->message,
-            OSD_MARGIN + 14, y + 7, w - 24, color, false);
+            x + 14, y + 7, w - 24, color, false);
     }
 
     SDL_SetRenderDrawBlendMode(renderer, old_blend);
