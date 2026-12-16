@@ -21,6 +21,8 @@ static const char *rom_extensions[] =
     ".gg",
     ".sg",
     ".pico",
+    ".cue",
+    ".iso", ".chd",
     ".zip"
 };
 
@@ -74,6 +76,72 @@ void wiiu_storage_free(storage_list_t *list)
 
     list->entries = NULL;
     list->count = 0;
+}
+
+
+/* Hide BIN tracks referenced by CUE sheets */
+
+static void hide_cue_tracks(
+    const char *path, storage_list_t *list)
+{
+    for (size_t i = 0; i < list->count; i++)
+    {
+        storage_entry_t *cue = &list->entries[i];
+        const char *ext = strrchr(cue->name, '.');
+
+        if (cue->is_directory || !ext ||
+            strcasecmp(ext, ".cue"))
+            continue;
+
+        char fullpath[STORAGE_PATH_MAX];
+        int n = snprintf(fullpath, sizeof(fullpath),
+                         "%s/%s", path, cue->name);
+
+        if (n < 0 || (size_t)n >= sizeof(fullpath))
+            continue;
+
+        FILE *fp = fopen(fullpath, "r");
+        if (!fp)
+            continue;
+
+        char line[2048], name[STORAGE_NAME_MAX];
+
+        while (fgets(line, sizeof(line), fp))
+        {
+            char *q = line + strspn(line, " \t");
+
+            if (strncasecmp(q, "FILE", 4) ||
+                (q[4] != ' ' && q[4] != '\t'))
+                continue;
+
+            q += 4;
+            q += strspn(q, " \t");
+
+            if (sscanf(q, "\"%255[^\"]\"", name) != 1 &&
+                sscanf(q, "%255s", name) != 1)
+                continue;
+
+            for (size_t j = 0; j < list->count; j++)
+            {
+                storage_entry_t *track = &list->entries[j];
+                const char *e = strrchr(track->name, '.');
+
+                if (!track->is_directory && e &&
+                    !strcasecmp(e, ".bin") &&
+                    !strcasecmp(track->name, name))
+                    track->name[0] = '\0';
+            }
+        }
+
+        fclose(fp);
+    }
+
+    size_t count = 0;
+    for (size_t i = 0; i < list->count; i++)
+        if (list->entries[i].name[0])
+            list->entries[count++] = list->entries[i];
+
+    list->count = count;
 }
 
 /* Read directory */
@@ -204,6 +272,8 @@ int wiiu_storage_list(
     }
 
     closedir(dir);
+
+    hide_cue_tracks(path, list);
 
     if (list->count > 1)
     {

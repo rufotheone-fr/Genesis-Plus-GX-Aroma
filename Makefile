@@ -33,6 +33,13 @@ include $(DEVKITPRO)/wut/share/wut_rules
 TARGET		:= genesis_plus_gx
 BUILD		:=	build
 SOURCES		:= wiiu core core/m68k core/z80 core/sound core/sound/tremor core/ntsc core/input_hw core/cd_hw core/cart_hw core/cart_hw/svp
+CHDLIBDIR := core/cd_hw/libchdr
+
+SOURCES += $(CHDLIBDIR)/src
+SOURCES += $(CHDLIBDIR)/deps/lzma-24.05/src
+SOURCES += $(CHDLIBDIR)/deps/zstd-1.5.6/lib/common
+SOURCES += $(CHDLIBDIR)/deps/zstd-1.5.6/lib/decompress
+
 DATA := assets/fonts
 INCLUDES	:= wiiu core core/m68k core/z80 core/sound core/sound/minimp3 core/sound/tremor core/ntsc core/input_hw core/cd_hw core/cart_hw core/cart_hw/svp
 CONTENT		:=
@@ -48,6 +55,14 @@ CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
 
 CFLAGS	+=	$(INCLUDE) -D__WIIU__ -D__WUT__
 CFLAGS += -DCPU_IS_BIG_ENDIAN=1 -DWORDS_BIGENDIAN=1 -DUSE_16BPP_RENDERING -DUSE_LIBTREMOR -DHAVE_LROUND -DHAVE_STDINT_H -DHAVE_SYS_PARAM_H -DM68K_OVERCLOCK_SHIFT=20 -DZ80_OVERCLOCK_SHIFT=20
+
+INCLUDES += $(CHDLIBDIR)/include
+INCLUDES += $(CHDLIBDIR)/deps/lzma-24.05/include
+INCLUDES += $(CHDLIBDIR)/deps/zstd-1.5.6/lib
+INCLUDES += $(CHDLIBDIR)/deps/zstd-1.5.6/lib/common
+INCLUDES += $(CHDLIBDIR)/deps/zstd-1.5.6/lib/decompress
+
+CFLAGS += -DUSE_LIBCHDR -DZ7_ST -DZSTD_DISABLE_ASM
 
 CXXFLAGS	:= $(CFLAGS)
 

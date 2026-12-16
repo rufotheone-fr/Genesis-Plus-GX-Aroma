@@ -1320,9 +1320,12 @@ void cdd_unload(void)
     int i;
 
 #if defined(USE_LIBCHDR)
-    chd_close(cdd.chd.file);
+    if (cdd.chd.file)
+      chd_close(cdd.chd.file);
     if (cdd.chd.hunk)
       free(cdd.chd.hunk);
+    cdd.chd.file = NULL;
+    cdd.chd.hunk = NULL;
 #endif
 
     /* close CD tracks */
