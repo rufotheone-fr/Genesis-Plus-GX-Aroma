@@ -3,15 +3,17 @@
 #include "notifications.h"
 #include "pause_menu.h"
 #include "video_settings.h"
+#include "controller_menu.h"
 #include "ui.h"
 #include "controls.h"
+#include "localization.h"
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
-#define PAUSE_ITEMS 5
-#define PAUSE_ROW_HEIGHT 42
+#define PAUSE_ITEMS 6
+#define PAUSE_ROW_HEIGHT 36
 
 static SDL_Renderer *renderer = NULL;
 static char game_name[512];
@@ -19,6 +21,7 @@ static char error_message[256];
 
 static int selected = 0;
 static bool video_open = false;
+static bool controllers_open = false;
 static bool confirm_restart = false;
 static int confirm_selected = 0;
 static uint32_t previous_keys = 0;
@@ -26,11 +29,12 @@ static bool wait_release = true;
 
 static const char *const items[PAUSE_ITEMS] =
 {
-    "Resume game",
-    "Restart game",
-    "Video settings",
-    "ROM browser",
-    "Exit emulator"
+    "RESUME",
+    "RESTART",
+    "VIDEO_SETTINGS",
+    "CONTROLLERS",
+    "ROM_BROWSER",
+    "EXIT"
 };
 
 static const pause_menu_action_t actions[PAUSE_ITEMS] =
@@ -38,6 +42,7 @@ static const pause_menu_action_t actions[PAUSE_ITEMS] =
     PAUSE_ACTION_RESUME,
     PAUSE_ACTION_RESTART,
     PAUSE_ACTION_VIDEO,
+    PAUSE_ACTION_CONTROLLERS,
     PAUSE_ACTION_BROWSER,
     PAUSE_ACTION_EXIT
 };
@@ -56,6 +61,7 @@ void wiiu_pause_menu_open(
 {
     renderer = target;
     video_open = false;
+    controllers_open = false;
     confirm_restart = false;
     confirm_selected = 0;
     error_message[0] = 0;
@@ -82,6 +88,7 @@ void wiiu_pause_menu_close(void)
 {
     renderer = NULL;
     video_open = false;
+    controllers_open = false;
     game_name[0] = '\0';
     selected = 0;
     previous_keys = 0;
@@ -93,11 +100,20 @@ pause_menu_action_t wiiu_pause_menu_update(void)
     if (!renderer)
         return PAUSE_ACTION_NONE;
 
+    if (controllers_open) {
+        if (wiiu_controller_menu_update()) {
+            controllers_open = false;
+            wait_release = true;
+        }
+        return PAUSE_ACTION_NONE;
+    }
+
     if (video_open)
     {
         if (wiiu_video_settings_update())
         {
             video_open = false;
+    controllers_open = false;
             wait_release = true;
         }
         return PAUSE_ACTION_NONE;
@@ -168,6 +184,12 @@ pause_menu_action_t wiiu_pause_menu_update(void)
             return PAUSE_ACTION_NONE;
         }
 
+        if (actions[selected] == PAUSE_ACTION_CONTROLLERS) {
+            controllers_open = true;
+            wiiu_controller_menu_open(renderer);
+            return PAUSE_ACTION_NONE;
+        }
+
         return actions[selected];
     }
 
@@ -176,6 +198,9 @@ pause_menu_action_t wiiu_pause_menu_update(void)
 
 int wiiu_pause_menu_draw(void)
 {
+    if (controllers_open)
+        return wiiu_controller_menu_draw();
+
     if (video_open)
         return wiiu_video_settings_draw();
 
@@ -204,10 +229,10 @@ int wiiu_pause_menu_draw(void)
 
     if (confirm_restart)
     {
-        const char *title = "RESTART GAME?";
-        const char *message = "Current unsaved progress will be lost.";
-        const char *notice = "SRAM will be saved before restarting.";
-        const char *help = "Up / Down: Navigate    A: Select    B: Cancel";
+        const char *title = TR("RESTART_TITLE");
+        const char *message = TR("RESTART_WARNING");
+        const char *notice = TR("RESTART_NOTICE");
+        const char *help = TR("RESTART_HELP");
 
         wiiu_ui_text(title,
             (UI_WIDTH - wiiu_ui_text_width(title, true)) / 2,
@@ -233,16 +258,12 @@ int wiiu_pause_menu_draw(void)
                 wiiu_ui_rect(227, y, 4, 48, accent);
 
             wiiu_ui_text_centered(
-                i == 0 ? "Cancel" : "Restart game",
+                i == 0 ? TR("CANCEL") : TR("RESTART"),
                 252, y, 48,
                 active ? accent : text, active);
         }
 
-        wiiu_ui_rect(50, 407, 754, 2, border);
-
-        wiiu_ui_text(help,
-            (UI_WIDTH - wiiu_ui_text_width(help, false)) / 2,
-            430, muted, false);
+        wiiu_ui_footer(help,NULL,muted,0);
 
         wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);
@@ -250,8 +271,8 @@ int wiiu_pause_menu_draw(void)
     }
 
     wiiu_ui_text(
-        "PAUSED",
-        212 - wiiu_ui_text_width("PAUSED", true) / 2,
+        TR("PAUSED"),
+        212 - wiiu_ui_text_width(TR("PAUSED"), true) / 2,
         30, accent, true
     );
 
@@ -270,7 +291,7 @@ int wiiu_pause_menu_draw(void)
 
     for (int i = 0; i < PAUSE_ITEMS; i++)
     {
-        int y = 135 + i * (PAUSE_ROW_HEIGHT + 8);
+        int y = 135 + i * (PAUSE_ROW_HEIGHT + (error_message[0] ? 5 : 8));
         bool active = i == selected;
 
         wiiu_ui_rect(
@@ -282,38 +303,17 @@ int wiiu_pause_menu_draw(void)
             wiiu_ui_rect(24, y, 4, PAUSE_ROW_HEIGHT, accent);
 
         wiiu_ui_text_centered(
-            items[i],
-            212 - wiiu_ui_text_width(items[i], active) / 2,
+            TR(items[i]),
+            212 - wiiu_ui_text_width(TR(items[i]), active) / 2,
             y, PAUSE_ROW_HEIGHT,
             active ? accent : text,
             active
         );
     }
 
-    wiiu_ui_rect(28, 407, 368, 2, border);
-
     if (error_message[0])
-    {
-        const SDL_Color warning = {255, 130, 130, 255};
-
-        wiiu_ui_text_fit(
-            error_message,
-            28, 416, 368, warning, false
-        );
-
-        wiiu_osd_draw(renderer);
-    SDL_RenderPresent(renderer);
-        return 1;
-    }
-
-    const char *help =
-        "A: Select    B: Resume";
-
-    wiiu_ui_text(
-        help,
-        212 - wiiu_ui_text_width(help, false) / 2,
-        430, muted, false
-    );
+        wiiu_ui_text_fit(error_message,28,380,368,(SDL_Color){255,130,130,255},false);
+    wiiu_ui_panel_footer(TR("PAUSE_HELP"));
 
     wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);

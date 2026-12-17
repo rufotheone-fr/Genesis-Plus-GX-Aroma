@@ -1,4 +1,5 @@
 #include "version.h"
+#include "localization.h"
 #include "notifications.h"
 #define SDL_MAIN_HANDLED
 
@@ -21,6 +22,9 @@
 #include "emulation.h"
 #include "zip_browser.h"
 #include "pause_menu.h"
+#include "mapping_menu.h"
+#include "peripherals.h"
+#include "controller_store.h"
 #include "fileio.h"
 
 typedef enum
@@ -112,18 +116,7 @@ static void draw_error(SDL_Renderer *renderer)
         text, false
     );
 
-    const char *instruction =
-        "A / B : Return";
-
-    width =
-        wiiu_ui_text_width(instruction, false);
-
-    wiiu_ui_text(
-        instruction,
-        (UI_WIDTH - width) / 2,
-        310,
-        muted, false
-    );
+    wiiu_ui_footer(TR("ERROR_HELP"),NULL,muted,0);
 
     wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);
@@ -198,6 +191,10 @@ int main(int argc, char **argv)
     if (!wiiu_ui_init(renderer))
         goto cleanup;
 
+    wiiu_language_load();
+    WHBLogPrintf("Interface language: %s",
+                 wiiu_language_name(wiiu_language_get()));
+
     if (!wiiu_covers_init())
     {
         WHBLogPrintf(
@@ -209,6 +206,7 @@ int main(int argc, char **argv)
         goto cleanup;
 
     wiiu_controls_init();
+    controllers_load();
 
     if (!wiiu_home_init())
         WHBLogPrintf("HOME initialization failed: fallback enabled");
@@ -488,13 +486,14 @@ int main(int argc, char **argv)
 
             case APP_PAUSED:
             {
+                int testing = mapping_testing() || peripheral_testing();
                 int home_request = wiiu_home_take_request();
                 int fallback_request = wiiu_controls_take_pause();
 
                 pause_menu_action_t action =
                     wiiu_pause_menu_update();
 
-                if (home_request || fallback_request)
+                if (!testing && !mapping_testing() && !peripheral_testing() && (home_request || fallback_request))
                     action = PAUSE_ACTION_RESUME;
 
                 if (action == PAUSE_ACTION_RESTART)
@@ -607,6 +606,7 @@ cleanup:
     wiiu_home_shutdown();
 
     wiiu_emulation_shutdown();
+    controllers_retry();
     wiiu_controls_shutdown();
 
     wiiu_pause_menu_close();

@@ -1,3 +1,4 @@
+#include "localization.h"
 #include "version.h"
 #include "notifications.h"
 #include <SDL2/SDL.h>
@@ -493,52 +494,11 @@ int wiiu_zip_browser_draw(void)
         );
     }
 
-    /* Footer */
-
-    wiiu_ui_rect(
-        24, 442,
-        806, 1,
-        border
-    );
-
     char counter[64];
-
-    snprintf(
-        counter,
-        sizeof(counter),
-        "%u ROMs",
-        (unsigned int)zip_list.count
-    );
-
-    wiiu_ui_text(
-        counter,
-        24, 449,
-        muted, false
-    );
-
-    wiiu_ui_text(
-        "A : Launch",
-        185, 449,
-        muted, false
-    );
-
-    wiiu_ui_text(
-        "B : Back",
-        305, 449,
-        muted, false
-    );
-
-    wiiu_ui_text(
-        "L/R : Page",
-        425, 449,
-        muted, false
-    );
-
-    wiiu_ui_text(
-        "HOME : Quitter",
-        650, 449,
-        muted, false
-    );
+    snprintf(counter,sizeof(counter),"%u %s",(unsigned int)zip_list.count,
+             "ROMs");
+    wiiu_ui_text(counter,830-wiiu_ui_text_width(counter,false),52,muted,false);
+    wiiu_ui_footer(TR("ZIP_HELP"),NULL,muted,0);
 
     wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);

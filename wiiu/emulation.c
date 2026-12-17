@@ -7,6 +7,7 @@
 
 #include "shared.h"
 #include "emulation.h"
+#include "peripherals.h"
 #include "video.h"
 #include "audio.h"
 #include "timing.h"
@@ -51,6 +52,7 @@ int wiiu_emulation_start(char *path)
 
     cdd_unload();
     set_config_defaults();
+    old_system[0]=old_system[1]=-1;
 
     system_bios = 0;
     memset(boot_rom, 0xFF, sizeof(boot_rom));
@@ -131,6 +133,7 @@ int wiiu_emulation_start(char *path)
 
     system_init();
     system_reset();
+    peripheral_start();
 
     /* Initialize and load persistent backup RAM */
 
@@ -264,6 +267,7 @@ int wiiu_emulation_pause(void)
 
     wiiu_audio_pause();
     wiiu_timing_pause();
+    peripheral_reset();
 
     emulation_paused = true;
 

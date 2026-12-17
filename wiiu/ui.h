@@ -60,5 +60,8 @@ void wiiu_ui_rect(
 );
 
 int wiiu_ui_test(void);
+void wiiu_ui_panel_footer(const char *instructions);
+void wiiu_ui_footer(const char *instructions, const char *status,
+                               SDL_Color color, int progress);
 
 #endif

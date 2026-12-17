@@ -1,4 +1,5 @@
 #include "curvature.h"
+#include "peripherals.h"
 #include "bezels.h"
 #include "version.h"
 #include "notifications.h"
@@ -203,6 +204,7 @@ static int video_draw_scene(void)
         SDL_SetTextureScaleMode(texture, scale) != 0)
         return 0;
 
+    peripheral_view(destination.x,destination.y,destination.w,destination.h,video_effects.curvature);
     if (wiiu_curvature_draw(renderer, texture, &destination) != 0)
     {
         WHBLogPrintf("Render error: %s", SDL_GetError());
@@ -229,6 +231,7 @@ int wiiu_video_draw(void)
     if (!video_draw_frame()) return 0;
     if (!video_draw_scene()) return 0;
 
+    peripheral_draw();
     wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);
     return 1;

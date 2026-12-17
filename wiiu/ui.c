@@ -1,4 +1,5 @@
 #include "version.h"
+#include "localization.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <whb/log.h>
@@ -12,6 +13,81 @@
 #include "DejaVuSans-Bold_ttf.h"
 
 static SDL_Renderer *ui_renderer = NULL;
+
+/* Translations pair each physical button label with its action: key|action;... */
+typedef struct {
+    char *key, *action;
+    int badge, width;
+} footer_item_t;
+
+static int footer_width(const footer_item_t *items,int first,int end,int gap)
+{
+    int width=0;
+    for (int i=first;i<end;i++) width+=items[i].width+(i==first ? 0 : gap);
+    return width;
+}
+
+static void footer_row(const footer_item_t *items,int first,int end,int y,SDL_Rect area,int gap)
+{
+    const SDL_Color badge={41,75,114,255}, key={185,220,255,255}, text={232,237,245,255};
+    int x=area.x+(area.w-footer_width(items,first,end,gap))/2;
+    for (int i=first;i<end;i++) {
+        wiiu_ui_rect(x,y,items[i].badge,25,badge);
+        wiiu_ui_text_centered(items[i].key,x+7,y,25,key,false);
+        wiiu_ui_text_centered(items[i].action,x+items[i].badge+7,y,25,text,false);
+        x+=items[i].width+gap;
+    }
+}
+
+static void draw_footer(SDL_Rect area,const char *instructions,const char *status,
+                               SDL_Color color,int progress)
+{
+    char buf[256];
+    SDL_strlcpy(buf,instructions,sizeof(buf));
+    footer_item_t items[6];
+    int count=0;
+    for (char *p=buf;p && count<6;) {
+        char *next=strchr(p,';');
+        if (next) *next++=0;
+        char *action=strchr(p,'|');
+        if (!action) break;
+        *action++=0;
+        int badge=wiiu_ui_text_width(p,false)+14;
+        items[count++]=(footer_item_t){p,action,badge,badge+7+wiiu_ui_text_width(action,false)};
+        p=next;
+    }
+    int gap=area.w<400 ? 12 : 24;
+    int split=count, width=footer_width(items,0,count,gap);
+    if (width>area.w) {
+        for (int i=1;i<count;i++) {
+            int longest=SDL_max(footer_width(items,0,i,gap),footer_width(items,i,count,gap));
+            if (longest<width) { width=longest; split=i; }
+        }
+    }
+    int bottom=area.y+area.h;
+    int line=bottom-(split<count ? 56 : 38);
+    if (area.w==UI_WIDTH-48)
+        wiiu_ui_rect(0,line,UI_WIDTH,bottom-line,(SDL_Color){17,21,28,255});
+    wiiu_ui_rect(area.x,line,area.w,1,(SDL_Color){52,65,82,255});
+    if (progress>0) wiiu_ui_rect(area.x,line,progress,2,(SDL_Color){102,236,170,255});
+    if (status) {
+        int x=area.x+SDL_max(0,(area.w-wiiu_ui_text_width(status,false))/2);
+        wiiu_ui_text_fit(status,x,line-25,area.w,color,false);
+    }
+    footer_row(items,0,split,line+(split<count ? 3 : 6),area,gap);
+    if (split<count) footer_row(items,split,count,bottom-26,area,gap);
+}
+
+void wiiu_ui_footer(const char *instructions,const char *status,SDL_Color color,int progress)
+{
+    draw_footer((SDL_Rect){24,0,UI_WIDTH-48,UI_HEIGHT},instructions,status,color,progress);
+}
+
+void wiiu_ui_panel_footer(const char *instructions)
+{
+    /* Inset within the 400 x 456 pause and video overlay. */
+    draw_footer((SDL_Rect){24,12,376,450},instructions,NULL,(SDL_Color){0},0);
+}
 
 static TTF_Font *font_regular = NULL;
 static TTF_Font *font_bold = NULL;
@@ -653,10 +729,7 @@ int wiiu_ui_test(void)
         65, 347, color_text, true))
         return 0;
 
-    if (!wiiu_ui_text(
-        "HOME : Quitter",
-        30, 440, color_muted, false))
-        return 0;
+    wiiu_ui_footer(TR("QUIT_HELP"),NULL,color_muted,0);
 
     SDL_RenderPresent(ui_renderer);
 

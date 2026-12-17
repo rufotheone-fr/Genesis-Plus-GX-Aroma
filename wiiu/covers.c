@@ -1,3 +1,4 @@
+#include "localization.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <whb/log.h>
@@ -413,10 +414,7 @@ int wiiu_covers_test(SDL_Renderer *renderer)
         );
     }
 
-    wiiu_ui_text(
-        "HOME : Quitter",
-        24, 440, muted, false
-    );
+    wiiu_ui_footer(TR("QUIT_HELP"),NULL,muted,0);
 
     SDL_RenderPresent(renderer);
 

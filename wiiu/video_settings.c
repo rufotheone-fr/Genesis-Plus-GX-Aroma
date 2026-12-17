@@ -9,6 +9,7 @@
 #include "controls.h"
 #include "notifications.h"
 #include "ui.h"
+#include "localization.h"
 #include <stdio.h>
 #include <stdbool.h>
 
@@ -23,7 +24,7 @@ typedef enum {
     OPEN_APPEARANCE, OPEN_RESET, BACK,
     ASPECT, INTEGER, FILTER, LINEAR,
     SCANLINES, MASK, INTENSITY, CURVATURE,
-    LCD_GRID, GHOSTING, BEZEL, OPACITY,
+    LCD_GRID, GHOSTING, BEZEL, OPACITY, LANGUAGE_ITEM,
     CANCEL_RESET, CONFIRM_RESET, PRESET_ITEM
 } item_t;
 
@@ -46,12 +47,12 @@ static const item_t crt_items[] = {
 };
 static const item_t lcd_items[] = {LCD_GRID, GHOSTING, BACK};
 static const item_t bezel_items[] = {BEZEL, BACK};
-static const item_t appearance_items[] = {OPACITY, BACK};
+static const item_t appearance_items[] = {OPACITY, LANGUAGE_ITEM, BACK};
 static const item_t reset_items[] = {CANCEL_RESET, CONFIRM_RESET};
 
 static int item_count(void)
 {
-    static const int counts[] = {9, PRESET_COUNT+1, 3, 3, 5, 3, 2, 2, 2};
+    static const int counts[] = {9, PRESET_COUNT+1, 3, 3, 5, 3, 2, 3, 2};
     return counts[page];
 }
 
@@ -104,6 +105,11 @@ static void adjust(item_t item, int d)
             } break;
         case BEZEL:
             video_effects.bezel = (video_effects.bezel+d+BEZEL_COUNT)%BEZEL_COUNT; break;
+        case LANGUAGE_ITEM:
+            if (!wiiu_language_save(
+                (wiiu_language_mode()+d+LANGUAGE_MODE_COUNT)%LANGUAGE_MODE_COUNT))
+                wiiu_osd_push(OSD_ERROR, TR("LANG_SAVE_ERROR"));
+            break;
         case OPACITY:
             menu_opacity += d*5;
             if (menu_opacity < 20) menu_opacity = 20;
@@ -173,6 +179,7 @@ static const char *page_title(void)
         "SIGNAL & FILTERING", "CRT EFFECTS", "LCD EFFECTS",
         "BEZELS", "MENU APPEARANCE", "RESET SETTINGS"
     };
+    if (page == APPEARANCE) return TR("APPEARANCE_TITLE");
     return titles[page];
 }
 
@@ -185,9 +192,16 @@ static const char *item_label(item_t item, int i)
         "Aspect ratio", "Integer scaling", "Video filter",
         "Filtering", "Scanlines", "Screen mask",
         "Mask intensity", "CRT curvature", "LCD grid",
-        "LCD ghosting", "Bezel", "Menu opacity",
+        "LCD ghosting", "Bezel", "Menu opacity", "Language",
         "Cancel", "Confirm reset", ""
     };
+    switch (item) {
+        case OPEN_APPEARANCE: return TR("APPEARANCE");
+        case OPACITY: return TR("OPACITY");
+        case LANGUAGE_ITEM: return TR("LANGUAGE");
+        case BACK: return TR("BACK");
+        default: break;
+    }
     return item == PRESET_ITEM ? wiiu_preset_name(i) : labels[item];
 }
 
@@ -214,6 +228,12 @@ static const char *item_value(item_t item, int i)
         case SCANLINES: value = video_effects.scanlines; break;
         case INTENSITY: value = video_effects.mask_intensity; break;
         case CURVATURE: value = video_effects.curvature; break;
+        case LANGUAGE_ITEM:
+            switch (wiiu_language_mode()) {
+                case LANGUAGE_EN: return "English";
+                case LANGUAGE_FR: return "Français";
+                default: return TR("AUTOMATIC");
+            }
         case OPACITY: value = menu_opacity; break;
         case GHOSTING:
             if (config.ntsc) return "Unavailable";
@@ -232,7 +252,7 @@ int wiiu_video_settings_draw(void)
     const SDL_Color active = {41,75,114,255};
     const SDL_Color accent = {139,194,255,255};
     const SDL_Color text = {232,237,245,255};
-    const SDL_Color muted = {154,168,186,255};
+
 
     SDL_RenderSetLogicalSize(renderer, UI_WIDTH, UI_HEIGHT);
     SDL_SetRenderDrawColor(renderer,bg.r,bg.g,bg.b,bg.a);
@@ -251,7 +271,7 @@ int wiiu_video_settings_draw(void)
 
     for (int i=0; i<item_count(); i++)
     {
-        int y = 78+i*37;
+        int y = 78+i*36;
         bool sel = i == selected;
         item_t item = get_item(i);
         const char *label = item_label(item,i);
@@ -266,16 +286,8 @@ int wiiu_video_settings_draw(void)
             y,33,accent,false);
     }
 
-    const char *help =
-        (page == ROOT || page == PRESETS || page == RESET)
-        ? "A: Select    B: Back"
-        : "Left / Right: Adjust    B: Back";
-
-    const char *hint = "Hold PLUS: Full preview";
-    wiiu_ui_text(help,212-wiiu_ui_text_width(help,false)/2,
-        415,muted,false);
-    wiiu_ui_text(hint,212-wiiu_ui_text_width(hint,false)/2,
-        440,muted,false);
+    int select = page==ROOT || page==PRESETS || page==RESET || get_item(selected)==BACK;
+    wiiu_ui_panel_footer(TR(select ? "SELECT_HELP" : "ADJUST_HELP"));
 
     wiiu_osd_draw(renderer);
     SDL_RenderPresent(renderer);
